@@ -1,5 +1,8 @@
 import axios from 'axios';
 
+// 프론트엔드는 FastAPI를 직접 호출하지 않는다.
+// 모든 브라우저 요청은 Spring Boot(apiClient)만 사용한다.
+// 이 파일은 하위 호환을 위해 남겨 두었으며, 새 코드에서 import 하지 않는다.
 const FASTAPI_BASE_URL = 'http://localhost:8000';
 
 export const fastApiClient = axios.create({

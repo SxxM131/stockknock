@@ -53,7 +53,7 @@ stockknock/
 │       ├── api/          # API 클라이언트
 │       └── context/        # Context API
 │
-└── knockAI/              # FastAPI (내부 서비스, 현재 미사용)
+└── knockAI/              # FastAPI (Spring 내부 호출 전용)
 ```
 
 ---
@@ -67,8 +67,8 @@ Frontend (React)
     ↓ HTTP/REST
 Spring Boot (Port 8080)
     ↓ (내부 호출 또는 직접 호출)
-    ├─→ GPT API (OpenAI) - AI 채팅, 포트폴리오 분석, 시장 브리핑
-    ├─→ FastAPI (Port 8000) - 주가 조회, 뉴스 수집 (폴백)
+    ├─→ FastAPI (Port 8000) - AI 채팅, 포트폴리오, 시장 브리핑, 유튜브 분석, 주가 조회
+    ├─→ GPT API (OpenAI) - FastAPI 5xx/timeout/연결 실패 시 폴백
     └─→ PostgreSQL (공유 데이터베이스)
 ```
 
@@ -78,10 +78,10 @@ Spring Boot (Port 8080)
    - FastAPI는 백엔드 내부 서비스로만 사용
    - 모든 보안, 로깅, 제한은 Spring Boot에서 중앙 관리
 
-2. **AI 서비스는 백엔드에서 직접 GPT API 호출**
-   - `GPTClientService`를 통한 통일된 GPT 호출
-   - 비동기 처리 및 타임아웃 관리 (90초)
-   - FastAPI는 폴백으로만 사용
+2. **AI는 FastAPI 우선, GPT 폴백**
+   - Spring이 `POST /api/ai/*` 를 knockAI에 먼저 호출한다
+   - 5xx / timeout / 연결 실패만 `GPTClientService` 폴백. 400 / 422 / 429는 폴백하지 않는다
+   - 저장·캐시·스케줄러는 Spring이 담당한다
 
 3. **캐싱 전략으로 비용 최적화**
    - 포트폴리오 분석: 구성 변경 시에만 재분석
@@ -397,7 +397,7 @@ if (result.isSuccess()) {
 
 **엔드포인트**: `POST /api/ai/chat`
 
-**⚠️ 중요**: FastAPI를 사용하지 않습니다. 백엔드에서 직접 GPT API를 호출합니다.
+Spring이 FastAPI `POST /api/ai/chat`를 우선 호출하고, 5xx/timeout/연결 실패 시 `GPTClientService`로 폴백한다. 대화 저장은 Spring이 담당한다.
 
 **구현 세부사항**:
 
@@ -528,7 +528,7 @@ AI 응답
 
 **엔드포인트**: `GET /api/portfolio/analysis?forceRefresh={boolean}`
 
-**⚠️ 중요**: FastAPI를 사용하지 않습니다. 백엔드에서 직접 GPT API를 호출합니다.
+Spring이 FastAPI `POST /api/ai/analyze-portfolio`를 우선 호출하고, 5xx/timeout/연결 실패 시 GPT로 폴백한다. 해시 캐시는 Spring이 담당한다.
 
 **구현 세부사항**:
 
@@ -655,11 +655,9 @@ DB에 저장 (portfolio_analysis 테이블)
 
 ##### 4.4 MarketBriefingService (시장 브리핑)
 
-**엔드포인트**: `GET /api/news/market-briefing`
+**엔드포인트**: `GET /api/news/market-briefing` (사용자 조회, 공개)
 
-**⚠️ 중요**: 
-- **FastAPI를 사용하지 않습니다**. 백엔드에서 직접 GPT API를 호출합니다.
-- **뉴스 데이터를 읽어오지 않습니다**. GPT가 학습 데이터 기반으로 요약을 생성합니다.
+내부 생성은 FastAPI `POST /api/ai/market-briefing`을 우선 호출하고, 5xx/timeout/연결 실패 시 `GPTClientService`로 폴백한다. 폴백 전용 상태값은 없다.
 
 **구현 세부사항**:
 
@@ -912,6 +910,94 @@ stocks (1) ──< (N) stock_price_history                         │
 - **에러 메시지**: 사용자 친화적인 메시지 제공
 - **로깅**: 모든 에러는 `Logger`로 기록
 
+### 4. FastAPI 내부 AI API (공개 API 아님)
+
+브라우저는 호출하지 않는다. Spring만 `FASTAPI_BASE_URL`로 호출한다.
+4개 엔드포인트 모두 같은 패턴이다: FastAPI가 OpenAI를 호출하고, 실패 시 Spring이 GPT로 폴백한다.
+
+스키마 기준: `knockAI/app/schemas.py`
+
+#### `POST /api/ai/chat`
+
+공개 Spring 엔드포인트는 `POST /api/ai/chat` (인증 필요). FastAPI 내부 바디는 `AIChatRequest` / `AIChatResponse`.
+
+| 방향 | 필드 | 타입 | 설명 |
+|---|---|---|---|
+| 요청 | `question` | string (min 1) | 질문 |
+| 요청 | `conversation_type` | string? | 대화 유형 |
+| 요청 | `user_id` | int | 사용자 ID |
+| 요청 | `conversation_history` | string? | 최근 대화 문맥 |
+| 응답 | `response` | string | 답변 |
+| 응답 | `conversation_type` | string? | 대화 유형 |
+
+#### `POST /api/ai/analyze-portfolio`
+
+| 방향 | 필드 | 타입 | 설명 |
+|---|---|---|---|
+| 요청 | `portfolio_summary` | string (min 1) | 포트폴리오 요약 |
+| 요청 | `user_investment_style` | string? | 투자 성향 |
+| 응답 | `analysis` | string | 분석 본문 (`{ "analysis": "..." }`) |
+
+#### `POST /api/ai/market-briefing`
+
+캐시/저장은 Spring `MarketBriefingService`가 담당한다. 사용자 조회는 `GET /api/news/market-briefing`.
+
+**요청 (`MarketBriefingRequest`)**
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `date` | string (min 1) | 예 | 브리핑 날짜 (`YYYY-MM-DD`) |
+| `market_summary` | string? | 아니오 | 추가 시장 요약 힌트 |
+
+**응답 (`MarketBriefingResponse`)**
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `briefing` | string | 생성된 브리핑 본문 |
+
+상태값: 폴백 전용 상태 없음. Spring이 성공 시 `market_briefing.status=SUCCESS` + content, FastAPI·GPT 모두 실패 시 `FAILED` + content null.
+
+#### `POST /api/ai/analyze-youtube`
+
+자막 원문은 FastAPI/Spring 모두 DB에 저장하지 않는다. Spring 분석 테이블에는 요약·종목·톤만 남긴다.
+
+**요청 (`YoutubeAnalysisRequest`)**
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `source_text` | string (min 1) | 예 | 자막 또는 설명 본문 (전송만, 저장 안 함) |
+| `channel_name` | string? | 아니오 | 채널명 |
+| `title` | string? | 아니오 | 영상 제목 |
+
+**응답 (`YoutubeAnalysisResponse`)**
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `summary` | string | 핵심 요약 |
+| `key_stocks` | string[] | 언급 종목 (기본 `[]`) |
+| `forecast_period` | string | 단기/중기/장기 |
+| `sentiment` | string | positive / negative / neutral |
+| `ai_comment` | string | 코멘트 |
+
+검증 트리거 응답의 `transcriptStored`는 항상 `false`다.
+
+### 5. 운영 검증용 엔드포인트 (기본 비활성)
+
+공개 API 목록에 넣지 않는다. `app.internal-trigger.enabled=true` (`INTERNAL_TRIGGER_ENABLED=true`) 이고 Spring이 그 값으로 기동된 뒤에만 빈이 등록된다. prod는 `app.internal-trigger.enabled=false`로 고정이다.
+
+| 메서드 | 경로 | 용도 |
+|---|---|---|
+| POST | `/api/internal/fallback-verify/market-briefing?forceRefresh=true` | 오늘 전역 시장 브리핑 강제 생성 |
+| POST | `/api/internal/fallback-verify/youtube` | PENDING fixture 영상 분석. `transcriptStored: false` |
+
+검증 후 원복:
+
+```bash
+INTERNAL_TRIGGER_ENABLED=false docker compose up -d knockbe
+```
+
+절차·실기동 결과: [docs/MANUAL_FALLBACK_TEST.md](./docs/MANUAL_FALLBACK_TEST.md)
+
 ---
 
 ## 캐싱 전략
@@ -967,6 +1053,12 @@ log.error("[기능명] 오류 발생 (userId={}): {}", userId, e.getMessage(), e
 - `INFO`: 정상 작업 흐름
 - `WARN`: 경고 (예: 중복 데이터)
 - `ERROR`: 에러 (예외 발생)
+
+**FastAPI → GPT 폴백**:
+- `FastAPI AI 호출 시도 uri=...` 후 실패 시 `cause=CONNECTION|TIMEOUT|HTTP_SERVER|HTTP_CLIENT`
+- 5xx / timeout / 연결 실패만 `GPT 폴백 시도`. 400 / 422 / 429는 폴백하지 않음
+- 재현: `INTERNAL_TRIGGER_ENABLED=true ./scripts/verify-fastapi-fallback.sh`
+- 실기동 결과: [docs/MANUAL_FALLBACK_TEST.md](./docs/MANUAL_FALLBACK_TEST.md)
 
 ### 2. 예외 처리
 

@@ -107,7 +107,10 @@ class NewsService:
 
         # AI 분석 수행
         news_content = f"{news.title}\n\n{news.content or ''}"
-        analysis_result = self.ai_service.analyze_news(news_content)
+        try:
+            analysis_result = self.ai_service.analyze_news(news_content)
+        except Exception:
+            analysis_result = "뉴스 분석에 실패했습니다."
 
         # 분석 결과 파싱
         summary = analysis_result[:200] + "..." if len(analysis_result) > 200 else analysis_result

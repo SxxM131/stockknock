@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.ai_service import AIService
@@ -143,55 +143,46 @@ async def chat(
     request: AIChatRequest,
     db: Session = Depends(get_db)
 ):
-    """AI 채팅 (문맥 유지)"""
+    """AI 채팅 (문맥 유지). 대화 영속화는 Spring Backend가 담당한다."""
+    question = (request.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="질문 내용이 필요합니다.")
+
     ai_service = AIService()
-    
-    # 최근 대화 기록 가져오기
-    recent_conversations = db.execute(
-        select(AIConversation)
-        .where(AIConversation.user_id == request.user_id)
-        .order_by(desc(AIConversation.created_at))
-        .limit(5)
-    ).scalars().all()
-    
-    # 대화 문맥 구성
-    context = ""
-    if recent_conversations:
-        context_lines = []
-        for conv in reversed(recent_conversations):
-            role = "사용자" if conv.role == "user" else "AI"
-            context_lines.append(f"{role}: {conv.message}")
-        context = "\n".join(context_lines)
-    
+
+    # Spring이 대화 이력을 넘기면 그대로 사용하고, 없으면 DB에서 최근 대화를 조회한다.
+    context = (request.conversation_history or "").strip()
+    history_count = 0
+    if context:
+        history_count = len([line for line in context.split("\n") if line.strip()])
+    elif request.user_id and request.user_id > 0:
+        recent_conversations = db.execute(
+            select(AIConversation)
+            .where(AIConversation.user_id == request.user_id)
+            .order_by(desc(AIConversation.created_at))
+            .limit(5)
+        ).scalars().all()
+
+        if recent_conversations:
+            context_lines = []
+            for conv in reversed(recent_conversations):
+                role = "사용자" if conv.role == "user" else "AI"
+                context_lines.append(f"{role}: {conv.message}")
+            context = "\n".join(context_lines)
+            history_count = len(recent_conversations)
+
     # 질문에서 키워드 추출 및 관련 뉴스 가져오기
-    keywords = extract_keywords_from_question(request.question, db)
+    keywords = extract_keywords_from_question(question, db)
     news_context = get_relevant_news_summary(keywords, db) if keywords else None
-    
-    # AI 응답 생성
+
+    # AI 응답 생성 (OpenAI 호출은 services/ai_service.py)
     response = ai_service.answer_question_with_context(
-        request.question,
+        question,
         context if context else None,
-        len(recent_conversations),
+        history_count,
         news_context=news_context
     )
-    
-    # 대화 기록 저장 (사용자 질문)
-    user_message = AIConversation(
-        user_id=request.user_id,
-        role="user",
-        message=request.question
-    )
-    db.add(user_message)
-    
-    # AI 응답 저장
-    ai_message = AIConversation(
-        user_id=request.user_id,
-        role="assistant",
-        message=response
-    )
-    db.add(ai_message)
-    db.commit()
-    
+
     return AIChatResponse(
         response=response,
         conversation_type=request.conversation_type
@@ -204,11 +195,15 @@ async def analyze_portfolio(
     db: Session = Depends(get_db)
 ):
     """포트폴리오 AI 분석"""
+    portfolio_summary = (request.portfolio_summary or "").strip()
+    if not portfolio_summary:
+        raise HTTPException(status_code=400, detail="포트폴리오 요약이 필요합니다.")
+
     ai_service = AIService()
     analysis = ai_service.analyze_portfolio(
-        request.portfolio_summary, 
+        portfolio_summary,
         request.user_investment_style
     )
-    
+
     return {"analysis": analysis}
 

@@ -5,6 +5,7 @@ package com.sxxm.stockknock.portfolio.service;
 
 import com.sxxm.stockknock.ai.dto.AIResponseResult;
 import com.sxxm.stockknock.ai.service.GPTClientService;
+import com.sxxm.stockknock.common.service.FastApiService;
 import com.sxxm.stockknock.portfolio.dto.PortfolioAnalysisDto;
 import com.sxxm.stockknock.portfolio.entity.PortfolioAnalysis;
 import com.sxxm.stockknock.portfolio.entity.PortfolioItem;
@@ -42,6 +43,9 @@ public class PortfolioAnalysisService {
 
     @Autowired
     private GPTClientService gptClientService;
+
+    @Autowired
+    private FastApiService fastApiService;
 
     /**
      * 포트폴리오 분석 조회 (캐싱 로직 포함)
@@ -146,38 +150,19 @@ public class PortfolioAnalysisService {
                     .multiply(BigDecimal.valueOf(100));
         }
 
-        // AI 분석 수행
+        // AI 분석 수행: FastAPI(knockAI) 우선, 실패 시 기존 GPT 직접 호출, 최종 폴백은 기본 분석
         String aiAnalysis = generateBasicAnalysis(items, totalValue, totalCost, totalProfitLoss, priceMap);
-        
-        try {
-            if (gptClientService != null) {
-                String userPrompt = buildPortfolioDataPrompt(summary.toString(), items, 
-                                                             totalValue, totalCost, totalProfitLoss, priceMap);
-                String systemPrompt = getPortfolioSystemPrompt();
-                
-                com.sxxm.stockknock.ai.dto.AIRequestOptions options = 
-                    com.sxxm.stockknock.ai.dto.AIRequestOptions.builder()
-                        .systemPrompt(systemPrompt)
-                        .temperature(0.7)
-                        .maxTokens(1000)
-                        .timeoutSeconds(90)
-                        .build();
-                
-                AIResponseResult result = gptClientService.generateResponseAsync(userPrompt, options)
-                        .block(java.time.Duration.ofSeconds(90));
-                
-                if (result != null && result.isSuccess() && result.getContent() != null && 
-                    !result.getContent().isEmpty() &&
-                    !result.getContent().contains("오류가 발생했습니다") &&
-                    !result.getContent().contains("AI 분석 중 오류")) {
-                    aiAnalysis = result.getContent();
-                } else {
-                    String errorMsg = result != null ? result.getErrorMessage() : "알 수 없는 오류";
-                    log.warn("[포트폴리오 분석] GPT API 실패: {} (userId={})", errorMsg, userId);
-                }
+        String userPrompt = buildPortfolioDataPrompt(summary.toString(), items,
+                totalValue, totalCost, totalProfitLoss, priceMap);
+
+        String fastApiAnalysis = analyzePortfolioViaFastApi(userPrompt);
+        if (isUsableAiAnalysis(fastApiAnalysis)) {
+            aiAnalysis = fastApiAnalysis;
+        } else {
+            String gptAnalysis = analyzePortfolioViaGpt(userPrompt, userId);
+            if (isUsableAiAnalysis(gptAnalysis)) {
+                aiAnalysis = gptAnalysis;
             }
-        } catch (Exception e) {
-            log.error("[포트폴리오 분석] GPT API 예외 (userId={}): {}", userId, e.getMessage(), e);
         }
 
         // DB 저장 (UPDATE 또는 INSERT)
@@ -245,6 +230,66 @@ public class PortfolioAnalysisService {
                 .analysis(analysis.getAnalysisContent())
                 .investmentStyle("BALANCED")
                 .build();
+    }
+
+    /**
+     * FastAPI(knockAI)를 통한 포트폴리오 분석
+     */
+    private String analyzePortfolioViaFastApi(String portfolioSummary) {
+        try {
+            Map<String, Object> request = Map.of(
+                    "portfolio_summary", portfolioSummary,
+                    "user_investment_style", "BALANCED"
+            );
+            Map<String, Object> result = fastApiService.analyzePortfolio(request)
+                    .block(java.time.Duration.ofSeconds(90));
+            if (result == null) {
+                return null;
+            }
+            Object analysis = result.get("analysis");
+            return analysis != null ? String.valueOf(analysis) : null;
+        } catch (Exception e) {
+            log.warn("[포트폴리오 분석] FastAPI 실패: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 기존 GPT 직접 호출 폴백
+     */
+    private String analyzePortfolioViaGpt(String userPrompt, Long userId) {
+        try {
+            if (gptClientService == null) {
+                return null;
+            }
+            String systemPrompt = getPortfolioSystemPrompt();
+            com.sxxm.stockknock.ai.dto.AIRequestOptions options =
+                    com.sxxm.stockknock.ai.dto.AIRequestOptions.builder()
+                            .systemPrompt(systemPrompt)
+                            .temperature(0.7)
+                            .maxTokens(1000)
+                            .timeoutSeconds(90)
+                            .build();
+
+            AIResponseResult result = gptClientService.generateResponseAsync(userPrompt, options)
+                    .block(java.time.Duration.ofSeconds(90));
+
+            if (result != null && result.isSuccess()) {
+                return result.getContent();
+            }
+            String errorMsg = result != null ? result.getErrorMessage() : "알 수 없는 오류";
+            log.warn("[포트폴리오 분석] GPT API 실패: {} (userId={})", errorMsg, userId);
+        } catch (Exception e) {
+            log.error("[포트폴리오 분석] GPT API 예외 (userId={}): {}", userId, e.getMessage(), e);
+        }
+        return null;
+    }
+
+    private boolean isUsableAiAnalysis(String analysis) {
+        return analysis != null
+                && !analysis.isBlank()
+                && !analysis.contains("오류가 발생했습니다")
+                && !analysis.contains("AI 분석 중 오류");
     }
 
     /**

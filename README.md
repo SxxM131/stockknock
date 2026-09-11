@@ -99,7 +99,7 @@ flowchart LR
     BE -.-> AV
     BE -.-> TD
     BE --> YT
-    BE --> GPT
+    BE -.->|폴백| GPT
     AI --> GPT
     AI --> YF
 ```
@@ -178,7 +178,8 @@ erDiagram
 |-----------|------|-----------|---------|
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | ✅ | 전체 서비스 | 서버 시작 불가 |
 | `SKJWT_SECRET` | ✅ | 회원 인증·JWT | 인증 불가 |
-| `OPENAI_API_KEY` | ✅ | 시장 브리핑, AI 채팅, 포트폴리오 분석, 유튜버 요약 | AI 기능 비활성 |
+| `OPENAI_API_KEY` (knockBE) | ✅ | FastAPI 장애 시 GPT 폴백 (브리핑, 채팅, 포트폴리오, 유튜버) | FastAPI 폴백 불가 (FastAPI 정상 시 영향 없음) |
+| `OPENAI_API_KEY` (knockAI) | ✅ | FastAPI AI 생성 (chat, 포트폴리오, 브리핑, 유튜브) | FastAPI가 5xx — Spring GPT 폴백 |
 | `FASTAPI_BASE_URL` | ✅ | knockBE → knockAI 내부 호출 | AI·스케줄러 실패 |
 | `YOUTUBE_API_KEY` | 유튜버 브리핑 시 | 채널 영상 수집 | 유튜버 브리핑 비활성 |
 | `ALPHA_VANTAGE_API_KEY` | 선택 | 보조 주가 API | Yahoo Finance만 사용 |
@@ -203,6 +204,8 @@ stockknock/
 ├── knockFE/        # 프론트엔드 (React + Vite)
 ├── knockBE/        # 백엔드 (Spring Boot) — 인증, 포트폴리오, 알림
 ├── knockAI/        # AI 서비스 (FastAPI) — GPT, 뉴스, 스케줄러
+├── docs/           # 수동 검증 등
+├── scripts/        # 폴백 실기동 스크립트
 ├── quick_start.sh  # 빠른 시작 스크립트
 ├── ARCHITECTURE.md # 아키텍처 상세
 └── FORDEV.md       # 개발 가이드 · DB 스키마
@@ -245,6 +248,24 @@ cd knockFE && npm install && npm run dev
 | Swagger UI | `http://localhost:8080/swagger-ui.html` |
 | FastAPI | `http://localhost:8000` |
 
+### FastAPI 장애 시 GPT 폴백 검증
+
+knockAI를 내린 뒤 시장 브리핑 / 유튜버 분석이 Spring GPT로 폴백하는지 확인한다.
+
+```bash
+INTERNAL_TRIGGER_ENABLED=true ./scripts/verify-fastapi-fallback.sh
+```
+
+체크리스트: [docs/MANUAL_FALLBACK_TEST.md](./docs/MANUAL_FALLBACK_TEST.md). 트리거 API는 기본 비활성이다.
+
+검증이 끝나면 반드시 트리거를 끈다.
+
+```bash
+INTERNAL_TRIGGER_ENABLED=false docker compose up -d knockbe
+```
+
+prod 프로필은 `app.internal-trigger.enabled=false`로 고정되어 환경 변수로 켤 수 없다.
+
 ---
 
 ## 상세 문서
@@ -253,6 +274,7 @@ cd knockFE && npm install && npm run dev
 |------|------|
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Spring + FastAPI 하이브리드 아키텍처 |
 | [FORDEV.md](./FORDEV.md) | API 엔드포인트, DB 스키마, 개발 가이드 |
+| [docs/MANUAL_FALLBACK_TEST.md](./docs/MANUAL_FALLBACK_TEST.md) | FastAPI 장애 시 GPT 폴백 수동 검증 |
 | [SECRET_ROTATION_CHECKLIST.md](./SECRET_ROTATION_CHECKLIST.md) | 시크릿 로테이션 체크리스트 |
 
 ---

@@ -1,0 +1,62 @@
+# 로컬에서 Spring이 knockAI를 내부 호출할 때 사용한다.
+# Frontend는 이 네트워크의 FastAPI 주소에 접근하지 않는다.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: knock-postgres
+    environment:
+      POSTGRES_DB: stockknockdb
+      POSTGRES_USER: stockknock
+      POSTGRES_PASSWORD: stockknock
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stockknock -d stockknockdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - knock_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  knockai:
+    build:
+      context: ./knockAI
+    container_name: knockai
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./knockAI/.env
+    environment:
+      PORT: "8000"
+      DATABASE_URL: postgresql://stockknock:stockknock@postgres:5432/stockknockdb
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  knockbe:
+    build:
+      context: ./knockBE
+    container_name: knockbe
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./knockBE/.env
+    environment:
+      PORT: "8080"
+      FASTAPI_BASE_URL: http://knockai:8000
+      INTERNAL_TRIGGER_ENABLED: ${INTERNAL_TRIGGER_ENABLED:-false}
+      DB_URL: jdbc:postgresql://postgres:5432/stockknockdb
+      DB_USERNAME: stockknock
+      DB_PASSWORD: stockknock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      knockai:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  knock_pgdata:

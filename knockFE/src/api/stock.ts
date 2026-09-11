@@ -1,4 +1,3 @@
-import { fastApiClient } from './fastApiClient';
 import { apiClient } from './client';
 
 // StockDto interface (Spring Boot에서 가져옴)
@@ -17,7 +16,6 @@ export interface StockDto {
   lastUpdated?: string; // ISO 8601 형식의 날짜 문자열
 }
 
-// FastAPI StockPriceResponse
 export interface StockPriceResponse {
   symbol: string;
   price: number;
@@ -50,14 +48,20 @@ export const stockAPI = {
     return response.data;
   },
 
-  // FastAPI에서 주가 조회
   getCurrentPrice: async (symbol: string): Promise<StockPriceResponse> => {
-    const response = await fastApiClient.get<StockPriceResponse>(`/api/stock/${symbol}/price`);
-    return response.data;
+    const stock = await stockAPI.getBySymbol(symbol);
+    return {
+      symbol: stock.symbol,
+      price: stock.currentPrice,
+      open: stock.previousClose,
+      high: stock.dayHigh,
+      low: stock.dayLow,
+      volume: stock.volume,
+      timestamp: stock.lastUpdated || new Date().toISOString(),
+    };
   },
 
   updatePrice: async (symbol: string): Promise<void> => {
-    await fastApiClient.post(`/api/stock/${symbol}/update`);
+    await apiClient.post(`/stocks/${symbol}/update-price`);
   },
 };
-

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from datetime import datetime
 from decimal import Decimal
@@ -22,7 +22,7 @@ class StockPriceUpdateRequest(BaseModel):
 
 
 class AIChatRequest(BaseModel):
-    question: str
+    question: str = Field(..., min_length=1)
     conversation_type: Optional[str] = None
     user_id: int
     conversation_history: Optional[str] = None
@@ -46,8 +46,31 @@ class NewsAnalysisResponse(BaseModel):
 
 
 class PortfolioAnalysisRequest(BaseModel):
-    portfolio_summary: str
+    portfolio_summary: str = Field(..., min_length=1)
     user_investment_style: Optional[str] = None
+
+
+class MarketBriefingRequest(BaseModel):
+    date: str = Field(..., min_length=1)
+    market_summary: Optional[str] = None
+
+
+class MarketBriefingResponse(BaseModel):
+    briefing: str
+
+
+class YoutubeAnalysisRequest(BaseModel):
+    channel_name: Optional[str] = None
+    title: Optional[str] = None
+    source_text: str = Field(..., min_length=1)
+
+
+class YoutubeAnalysisResponse(BaseModel):
+    summary: str
+    key_stocks: list[str] = Field(default_factory=list)
+    forecast_period: str
+    sentiment: str
+    ai_comment: str
 
 
 

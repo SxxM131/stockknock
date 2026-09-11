@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sxxm.stockknock.ai.dto.AIRequestOptions;
 import com.sxxm.stockknock.ai.dto.AIResponseResult;
 import com.sxxm.stockknock.ai.service.GPTClientService;
+import com.sxxm.stockknock.common.exception.FastApiClientException;
+import com.sxxm.stockknock.common.service.FastApiService;
 import com.sxxm.stockknock.youtube.dto.YoutubeChannelCreateRequest;
 import com.sxxm.stockknock.youtube.dto.YoutubeChannelDto;
 import com.sxxm.stockknock.youtube.dto.YoutubeVideoAnalysisDto;
@@ -22,10 +24,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -37,11 +42,17 @@ import java.util.Optional;
 public class YoutubeService {
 
     private static final Logger log = LoggerFactory.getLogger(YoutubeService.class);
+    private static final String FALLBACK_VERIFY_CHANNEL_ID = "fallback-verify-channel";
+    private static final String FALLBACK_VERIFY_VIDEO_ID = "fallback-verify-video";
+    private static final String FALLBACK_VERIFY_SOURCE_TEXT =
+            "삼성전자와 SK하이닉스의 실적 전망을 다룬 테스트 자막입니다. "
+                    + "단기적으로는 반도체 업황 회복 기대가 있지만 중장기 불확실성도 남아 있습니다.";
 
     private final YoutubeChannelRepository channelRepository;
     private final YoutubeVideoRepository videoRepository;
     private final YoutubeVideoAnalysisRepository analysisRepository;
     private final YoutubeTranscriptService transcriptService;
+    private final FastApiService fastApiService;
     private final GPTClientService gptClientService;
     private final ObjectMapper objectMapper;
 
@@ -50,12 +61,14 @@ public class YoutubeService {
             YoutubeVideoRepository videoRepository,
             YoutubeVideoAnalysisRepository analysisRepository,
             YoutubeTranscriptService transcriptService,
+            FastApiService fastApiService,
             GPTClientService gptClientService,
             ObjectMapper objectMapper) {
         this.channelRepository = channelRepository;
         this.videoRepository = videoRepository;
         this.analysisRepository = analysisRepository;
         this.transcriptService = transcriptService;
+        this.fastApiService = fastApiService;
         this.gptClientService = gptClientService;
         this.objectMapper = objectMapper;
     }
@@ -134,28 +147,96 @@ public class YoutubeService {
             return;
         }
 
-        String prompt = buildAnalysisPrompt(video, sourceText.get());
-        AIRequestOptions options = AIRequestOptions.builder()
-                .systemPrompt("당신은 한국 개인 투자자를 돕는 금융 콘텐츠 분석가입니다. "
-                        + "반드시 지정된 JSON 형식만 출력하세요. 마크다운 코드블록을 쓰지 마세요.")
-                .temperature(0.3)
-                .maxTokens(1200)
-                .timeoutSeconds(90)
-                .build();
+        String channelName = video.getChannel() != null ? video.getChannel().getChannelName() : "알 수 없음";
+        analyzeWithSource(video, sourceText.get(), channelName);
+    }
 
-        AIResponseResult result = gptClientService.generateResponseAsync(prompt, options)
-                .block(java.time.Duration.ofSeconds(95));
+    /**
+     * 폴백 검증용: 자막 API 없이 고정 본문으로 PENDING 영상을 분석한다.
+     * 자막 원문은 DB에 저장하지 않는다.
+     */
+    @Transactional
+    public Map<String, Object> analyzeFallbackVerifyFixture() {
+        YoutubeChannel channel = channelRepository.findByChannelId(FALLBACK_VERIFY_CHANNEL_ID)
+                .orElseGet(() -> channelRepository.save(YoutubeChannel.builder()
+                        .channelId(FALLBACK_VERIFY_CHANNEL_ID)
+                        .channelName("fallback-verify")
+                        .category("verify")
+                        .isActive(true)
+                        .build()));
 
-        if (result == null || !result.isSuccess()) {
-            log.warn("[YouTube] GPT 실패 videoId={}: {}",
-                    video.getVideoId(),
-                    result != null ? result.getErrorMessage() : "null result");
+        YoutubeVideo video = videoRepository.findByVideoId(FALLBACK_VERIFY_VIDEO_ID)
+                .orElseGet(() -> videoRepository.save(YoutubeVideo.builder()
+                        .channel(channel)
+                        .videoId(FALLBACK_VERIFY_VIDEO_ID)
+                        .title("[fallback-verify] 테스트 영상")
+                        .url("https://www.youtube.com/watch?v=" + FALLBACK_VERIFY_VIDEO_ID)
+                        .publishedAt(LocalDateTime.now())
+                        .analysisStatus(VideoAnalysisStatus.PENDING)
+                        .build()));
+
+        analysisRepository.findByVideoId(video.getId()).ifPresent(analysisRepository::delete);
+        analysisRepository.flush();
+        video.setAnalysisStatus(VideoAnalysisStatus.PENDING);
+        video.setChannel(channel);
+        video = videoRepository.save(video);
+
+        analyzeWithSource(video, FALLBACK_VERIFY_SOURCE_TEXT, channel.getChannelName());
+
+        YoutubeVideo refreshed = videoRepository.findByIdWithDetails(video.getId()).orElse(video);
+        boolean hasAnalysis = refreshed.getAnalysis() != null;
+        Map<String, Object> result = new HashMap<>();
+        result.put("videoDbId", refreshed.getId());
+        result.put("videoId", refreshed.getVideoId());
+        result.put("analysisStatus", refreshed.getAnalysisStatus() != null ? refreshed.getAnalysisStatus().name() : null);
+        result.put("hasAnalysisRow", hasAnalysis);
+        result.put("transcriptStored", false);
+        if (hasAnalysis) {
+            result.put("summaryPreview", preview(refreshed.getAnalysis().getSummary()));
+            result.put("sentiment", refreshed.getAnalysis().getSentiment());
+            result.put("forecastPeriod", refreshed.getAnalysis().getForecastPeriod());
+            result.put("keyStocks", refreshed.getAnalysis().getKeyStocks());
+        }
+        return result;
+    }
+
+    private void analyzeWithSource(YoutubeVideo video, String sourceText, String channelName) {
+        log.info("[YouTube] FastAPI 호출 시도 videoId={}", video.getVideoId());
+        ParsedAnalysis parsed;
+        try {
+            Map<String, Object> result = fastApiService.analyzeYoutube(channelName, video.getTitle(), sourceText)
+                    .block(Duration.ofSeconds(95));
+            parsed = result != null ? fromFastApiResult(result) : null;
+            if (parsed == null) {
+                log.warn("[YouTube] FastAPI 빈 응답, GPT 폴백 시도 videoId={}", video.getVideoId());
+                parsed = analyzeViaGpt(video, sourceText);
+            } else {
+                log.info("[YouTube] FastAPI 응답 수신 videoId={}", video.getVideoId());
+            }
+        } catch (FastApiClientException e) {
+            if (!e.shouldFallbackToGpt()) {
+                log.warn("[YouTube] FastAPI 클라이언트 오류, 폴백하지 않음 videoId={} {}",
+                        video.getVideoId(), e.describeForLog());
+                video.setAnalysisStatus(VideoAnalysisStatus.FAILED);
+                videoRepository.save(video);
+                return;
+            }
+            log.warn("[YouTube] FastAPI 실패, GPT 폴백 시도 videoId={} ({})",
+                    video.getVideoId(), e.describeForLog());
+            parsed = analyzeViaGpt(video, sourceText);
+        } catch (Exception e) {
+            log.warn("[YouTube] FastAPI 실패, GPT 폴백 시도 videoId={} cause=UNKNOWN: {}",
+                    video.getVideoId(), e.getMessage());
+            parsed = analyzeViaGpt(video, sourceText);
+        }
+
+        if (parsed == null) {
+            log.warn("[YouTube] 분석 실패 videoId={}", video.getVideoId());
             video.setAnalysisStatus(VideoAnalysisStatus.FAILED);
             videoRepository.save(video);
             return;
         }
 
-        ParsedAnalysis parsed = parseGptJson(result.getContent());
         YoutubeVideoAnalysis analysis = YoutubeVideoAnalysis.builder()
                 .videoId(video.getId())
                 .summary(parsed.summary)
@@ -170,6 +251,72 @@ public class YoutubeService {
         video.setAnalysisStatus(VideoAnalysisStatus.SUCCESS);
         videoRepository.save(video);
         log.info("[YouTube] 분석 완료: {} ({})", video.getTitle(), video.getVideoId());
+    }
+
+    private ParsedAnalysis analyzeViaGpt(YoutubeVideo video, String sourceText) {
+        String prompt = buildAnalysisPrompt(video, sourceText);
+        AIRequestOptions options = AIRequestOptions.builder()
+                .systemPrompt("당신은 한국 개인 투자자를 돕는 금융 콘텐츠 분석가입니다. "
+                        + "반드시 지정된 JSON 형식만 출력하세요. 마크다운 코드블록을 쓰지 마세요.")
+                .temperature(0.3)
+                .maxTokens(1200)
+                .timeoutSeconds(90)
+                .build();
+
+        try {
+            AIResponseResult result = gptClientService.generateResponseAsync(prompt, options)
+                    .block(Duration.ofSeconds(95));
+
+            if (result == null || !result.isSuccess()) {
+                log.warn("[YouTube] GPT 폴백 실패 videoId={}: {}",
+                        video.getVideoId(),
+                        result != null ? result.getErrorMessage() : "null result");
+                return null;
+            }
+            return parseGptJson(result.getContent());
+        } catch (Exception e) {
+            log.warn("[YouTube] GPT 폴백 예외 videoId={}: {}", video.getVideoId(), e.getMessage());
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private ParsedAnalysis fromFastApiResult(Map<String, Object> result) {
+        String summary = stringValue(result.get("summary"));
+        String forecast = stringValue(result.get("forecast_period"));
+        String sentiment = normalizeSentiment(stringValue(result.get("sentiment")));
+        String aiComment = stringValue(result.get("ai_comment"));
+
+        String keyStocksJson = "[]";
+        Object stocks = result.get("key_stocks");
+        try {
+            if (stocks instanceof List) {
+                keyStocksJson = objectMapper.writeValueAsString(stocks);
+            } else if (stocks instanceof String && !((String) stocks).isBlank()) {
+                keyStocksJson = objectMapper.writeValueAsString(List.of(stocks));
+            }
+        } catch (Exception e) {
+            log.warn("[YouTube] key_stocks 직렬화 실패: {}", e.getMessage());
+        }
+
+        if (forecast == null || forecast.isBlank()) {
+            forecast = "중기";
+        }
+        if (sentiment == null || sentiment.isBlank()) {
+            sentiment = "neutral";
+        }
+
+        return new ParsedAnalysis(
+                summary != null ? summary : "",
+                keyStocksJson,
+                forecast,
+                sentiment,
+                aiComment != null ? aiComment : ""
+        );
+    }
+
+    private String stringValue(Object value) {
+        return value != null ? String.valueOf(value) : null;
     }
 
     private String buildAnalysisPrompt(YoutubeVideo video, String sourceText) {
@@ -290,6 +437,13 @@ public class YoutubeService {
                 .analysisStatus(video.getAnalysisStatus() != null ? video.getAnalysisStatus().name() : null)
                 .analysis(analysisDto)
                 .build();
+    }
+
+    private String preview(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return value.length() > 120 ? value.substring(0, 120) : value;
     }
 
     private List<String> parseKeyStocks(String json) {

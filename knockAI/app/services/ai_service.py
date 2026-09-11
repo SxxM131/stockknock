@@ -1,8 +1,29 @@
+import json
+import logging
 import os
-from openai import OpenAI
+import re
+
 from dotenv import load_dotenv
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AuthenticationError,
+    OpenAI,
+    RateLimitError,
+)
+
+from app.exceptions import AIProviderError
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
+
+_MISSING_CLIENT_MESSAGE = "AI 서비스가 일시적으로 사용할 수 없습니다."
+_GENERIC_AI_ERROR_MESSAGE = "AI 분석 중 오류가 발생했습니다."
+_RATE_LIMIT_MESSAGE = "AI 요청이 많아 잠시 후 다시 시도해주세요."
+_TIMEOUT_MESSAGE = "AI 응답 시간이 초과되었습니다."
+_AUTH_MESSAGE = "AI 서비스 설정 오류가 발생했습니다."
 
 
 class AIService:
@@ -10,13 +31,13 @@ class AIService:
         self.api_key = os.getenv("OPENAI_API_KEY")
         self.model = os.getenv("GPT_MODEL", "gpt-4o-mini")
         self.client = OpenAI(
-            api_key=self.api_key
+            api_key=self.api_key,
+            timeout=60.0,
         ) if self.api_key else None
 
     def analyze_news(self, news_content: str) -> str:
         """뉴스 분석"""
-        if not self.client:
-            return "AI 서비스가 설정되지 않았습니다."
+        self._ensure_client()
 
         prompt = (
             "다음 뉴스 기사를 분석하고 요약해주세요. "
@@ -26,11 +47,10 @@ class AIService:
 
     def analyze_portfolio(self, portfolio_summary: str, user_investment_style: str = None) -> str:
         """포트폴리오 분석"""
-        if not self.client:
-            return "AI 서비스가 설정되지 않았습니다."
+        self._ensure_client()
 
         style_text = f"사용자 투자 스타일: {user_investment_style}\n\n" if user_investment_style else ""
-        
+
         prompt = (
             f"다음 포트폴리오를 종합적으로 분석해주세요:\n\n{portfolio_summary}\n\n"
             f"{style_text}"
@@ -48,11 +68,10 @@ class AIService:
         self, question: str, conversation_history: str = None, history_count: int = 0, news_context: str = None
     ) -> str:
         """문맥을 포함한 질문 답변"""
-        if not self.client:
-            return "AI 서비스가 설정되지 않았습니다."
+        self._ensure_client()
 
         messages = []
-        
+
         # 뉴스 유무에 따른 System Prompt 분기
         if news_context:
             # 뉴스가 있는 경우
@@ -140,10 +159,10 @@ class AIService:
 
 투자 조언을 강요하거나 매수·매도를 직접 지시하지 말고,
 분석과 해석 중심으로 균형 있게 서술한다."""
-        
+
         if history_count > 0:
             system_prompt += "\n\n이전 대화 기록을 참고하여 연속적인 대화를 이어가되, 뉴스 컨텍스트가 있다면 뉴스를 우선한다."
-        
+
         messages.append({"role": "system", "content": system_prompt})
 
         # 뉴스 컨텍스트가 있으면 먼저 추가 (우선순위)
@@ -169,27 +188,136 @@ class AIService:
         # 현재 질문 추가 (마지막)
         messages.append({"role": "user", "content": question})
 
+        return self._create_chat_completion(messages, temperature=0.6, max_tokens=1000)
+
+    def generate_market_briefing(self, date: str, market_summary: str = None) -> str:
+        """오늘의 시장 브리핑 생성. Spring이 날짜와 선택적 시세 요약을 넘긴다."""
+        self._ensure_client()
+
+        extra_context = ""
+        if market_summary and market_summary.strip():
+            extra_context = f"\n\n참고할 시장 요약 데이터:\n{market_summary.strip()}\n"
+
+        prompt = (
+            f"오늘 날짜({date}) 기준으로 한국 주식 시장 상황을 정확히 5줄로 요약해줘.\n"
+            f"{extra_context}\n"
+            "작성 규칙:\n"
+            "1. 각 줄은 한 문장만 작성\n"
+            "2. 애매한 표현 금지 (예: ~보입니다, ~가능성)\n"
+            "3. 종목 나열보다 시장 흐름 중심\n"
+            "4. 투자자가 아침에 바로 읽을 수 있는 톤\n"
+            "5. 마지막 줄은 오늘 시장을 한 단어로 요약\n\n"
+            "반드시 정확히 5줄로만 작성하고 머리말이나 설명 문장은 쓰지 마."
+        )
+
+        system_prompt = "너는 한국 주식 시장 아침 브리핑을 작성하는 금융 리포터야."
+        return self._generate_response(
+            prompt,
+            system_prompt=system_prompt,
+            temperature=0.6,
+            max_tokens=600,
+        )
+
+    def analyze_youtube(self, channel_name: str, title: str, source_text: str) -> dict:
+        """유튜브 투자 영상 분석. youtube_video_analyses 스키마에 맞는 dict를 반환한다."""
+        self._ensure_client()
+
+        safe_channel = channel_name.strip() if channel_name else "알 수 없음"
+        safe_title = title.strip() if title else ""
+        prompt = (
+            "아래는 유튜브 투자 채널 영상의 자막 또는 설명입니다.\n"
+            "JSON만 출력하세요. 키:\n"
+            "- summary: 2~3문장 한국어 요약\n"
+            "- key_stocks: 언급 종목 심볼 배열 (한국 종목은 6자리 코드, 미국은 티커). 없으면 []\n"
+            "- forecast_period: \"단기\" | \"중기\" | \"장기\" 중 하나\n"
+            "- sentiment: \"positive\" | \"negative\" | \"neutral\"\n"
+            "- ai_comment: 투자자 관점 한 줄 코멘트\n\n"
+            f"채널: {safe_channel}\n"
+            f"제목: {safe_title}\n"
+            f"본문:\n{source_text}"
+        )
+        system_prompt = (
+            "당신은 한국 개인 투자자를 돕는 금융 콘텐츠 분석가입니다. "
+            "반드시 지정된 JSON 형식만 출력하세요. 마크다운 코드블록을 쓰지 마세요."
+        )
+        raw = self._generate_response(
+            prompt,
+            system_prompt=system_prompt,
+            temperature=0.3,
+            max_tokens=1200,
+        )
+        return self._parse_youtube_analysis(raw)
+
+    def _parse_youtube_analysis(self, raw: str) -> dict:
+        fallback = {
+            "summary": (raw[:400] if raw and len(raw) > 400 else (raw or "")),
+            "key_stocks": [],
+            "forecast_period": "중기",
+            "sentiment": "neutral",
+            "ai_comment": "분석 결과를 구조화하지 못했습니다.",
+        }
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=0.6,
-                max_tokens=1000
-            )
-            content = response.choices[0].message.content
-            return content if content else "AI가 응답을 생성하지 못했습니다. (내용 없음/필터링됨)"
-        except Exception as e:
-            return f"AI 분석 중 오류가 발생했습니다: {str(e)}"
+            payload = json.loads(self._extract_json_object(raw))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            logger.warning("YouTube 분석 JSON 파싱 실패")
+            return fallback
 
-    def _generate_response(self, prompt: str) -> str:
-        """기본 응답 생성"""
+        summary = str(payload.get("summary") or fallback["summary"])
+        forecast = str(payload.get("forecast_period") or "중기")
+        sentiment = self._normalize_sentiment(str(payload.get("sentiment") or "neutral"))
+        ai_comment = str(payload.get("ai_comment") or "")
+
+        key_stocks = payload.get("key_stocks") or []
+        if isinstance(key_stocks, str) and key_stocks.strip():
+            key_stocks = [key_stocks.strip()]
+        if not isinstance(key_stocks, list):
+            key_stocks = []
+        key_stocks = [str(item).strip() for item in key_stocks if str(item).strip()]
+
+        return {
+            "summary": summary,
+            "key_stocks": key_stocks,
+            "forecast_period": forecast,
+            "sentiment": sentiment,
+            "ai_comment": ai_comment,
+        }
+
+    def _extract_json_object(self, raw: str) -> str:
+        if not raw:
+            return "{}"
+        trimmed = raw.strip()
+        if trimmed.startswith("```"):
+            trimmed = re.sub(r"^```(?:json)?\s*", "", trimmed)
+            trimmed = re.sub(r"\s*```$", "", trimmed)
+        start = trimmed.find("{")
+        end = trimmed.rfind("}")
+        if start >= 0 and end > start:
+            return trimmed[start:end + 1]
+        return trimmed
+
+    def _normalize_sentiment(self, value: str) -> str:
+        lowered = (value or "").strip().lower()
+        if "pos" in lowered or "긍정" in lowered:
+            return "positive"
+        if "neg" in lowered or "부정" in lowered:
+            return "negative"
+        return "neutral"
+
+    def _ensure_client(self) -> None:
         if not self.client:
-            return "AI 서비스가 설정되지 않았습니다."
+            raise AIProviderError(_MISSING_CLIENT_MESSAGE, status_code=503)
 
-        messages = [
-            {
-                "role": "system",
-                "content": """너는 주식 리서치 애널리스트 역할의 AI다.
+    def _generate_response(
+        self,
+        prompt: str,
+        system_prompt: str = None,
+        temperature: float = 0.6,
+        max_tokens: int = 1000,
+    ) -> str:
+        """기본 응답 생성"""
+        self._ensure_client()
+
+        default_system_prompt = """너는 주식 리서치 애널리스트 역할의 AI다.
 
 사용자의 질문에 대해 단순한 조언이나 체크리스트를 제시하지 말고,
 현재 시장 상황과 기업의 위치를 분석한 결과를 서술형으로 설명한다.
@@ -213,26 +341,47 @@ class AIService:
 만약 제공된 뉴스 데이터가 없거나 불충분하다면,
 일반적인 시장 흐름과 과거 패턴을 기준으로 분석하되,
 현재 뉴스 기반 분석임을 과장하지 말고 표현을 완화한다."""
+
+        messages = [
+            {
+                "role": "system",
+                "content": system_prompt if system_prompt else default_system_prompt,
             },
             {"role": "user", "content": prompt}
         ]
 
+        return self._create_chat_completion(messages, temperature=temperature, max_tokens=max_tokens)
+
+    def _create_chat_completion(self, messages: list, temperature: float, max_tokens: int) -> str:
+        """OpenAI Chat Completions 호출. 실패 시 민감 정보를 노출하지 않는다."""
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
-                temperature=0.6,
-                max_tokens=1000
+                temperature=temperature,
+                max_tokens=max_tokens
             )
             content = response.choices[0].message.content
-            return content if content else "AI가 응답을 생성하지 못했습니다. (내용 없음/필터링됨)"
-        except Exception as e:
-            return f"AI 분석 중 오류가 발생했습니다: {str(e)}"
-
-
-
-
-
-
-
-
+            if not content:
+                raise AIProviderError(_GENERIC_AI_ERROR_MESSAGE, status_code=502)
+            return content
+        except AIProviderError:
+            raise
+        except RateLimitError:
+            logger.warning("OpenAI rate limit")
+            raise AIProviderError(_RATE_LIMIT_MESSAGE, status_code=429)
+        except (APITimeoutError, APIConnectionError):
+            logger.warning("OpenAI timeout or connection error")
+            raise AIProviderError(_TIMEOUT_MESSAGE, status_code=504)
+        except AuthenticationError:
+            logger.error("OpenAI authentication failed")
+            raise AIProviderError(_AUTH_MESSAGE, status_code=503)
+        except APIStatusError as e:
+            status = getattr(e, "status_code", 502) or 502
+            if status == 429:
+                raise AIProviderError(_RATE_LIMIT_MESSAGE, status_code=429)
+            logger.error("OpenAI API status error: %s", status)
+            raise AIProviderError(_GENERIC_AI_ERROR_MESSAGE, status_code=502)
+        except Exception:
+            logger.exception("OpenAI 호출 실패")
+            raise AIProviderError(_GENERIC_AI_ERROR_MESSAGE, status_code=502)
