@@ -204,7 +204,7 @@ stockknock/
 ├── knockFE/        # 프론트엔드 (React + Vite)
 ├── knockBE/        # 백엔드 (Spring Boot) — 인증, 포트폴리오, 알림
 ├── knockAI/        # AI 서비스 (FastAPI) — GPT, 뉴스, 스케줄러
-├── docs/           # 수동 검증 등
+├── docs/           # Render 배포 · 폴백 수동 검증
 ├── scripts/        # 폴백 실기동 스크립트
 ├── quick_start.sh  # 빠른 시작 스크립트
 ├── ARCHITECTURE.md # 아키텍처 상세
@@ -275,6 +275,7 @@ prod 프로필은 `app.internal-trigger.enabled=false`로 고정되어 환경 �
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Spring + FastAPI 하이브리드 아키텍처 |
 | [FORDEV.md](./FORDEV.md) | API 엔드포인트, DB 스키마, 개발 가이드 |
 | [docs/MANUAL_FALLBACK_TEST.md](./docs/MANUAL_FALLBACK_TEST.md) | FastAPI 장애 시 GPT 폴백 수동 검증 |
+| [docs/RENDER_DEPLOY.md](./docs/RENDER_DEPLOY.md) | Render Docker 런타임 · 환경변수 체크리스트 |
 | [SECRET_ROTATION_CHECKLIST.md](./SECRET_ROTATION_CHECKLIST.md) | 시크릿 로테이션 체크리스트 |
 
 ---

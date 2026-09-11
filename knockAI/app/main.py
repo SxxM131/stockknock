@@ -3,9 +3,15 @@ from fastapi.responses import JSONResponse
 from app.api import stock, ai, news, market_briefing, youtube_analysis
 from app.database import engine, Base
 from app.exceptions import AIProviderError
+import logging
 
-# 데이터베이스 테이블 생성
-Base.metadata.create_all(bind=engine)
+logger = logging.getLogger(__name__)
+
+# 테이블 생성은 기동을 막지 않는다. DB가 없어도 /health 가 응답해야 Render 포트 스캔이 통과한다.
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception:
+    logger.exception("DB 테이블 생성 실패 — 프로세스는 계속 기동한다")
 
 app = FastAPI(
     title="StocKKnock AI Service",

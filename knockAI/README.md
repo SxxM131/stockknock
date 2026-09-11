@@ -44,6 +44,8 @@ uvicorn app.main:app --reload --port 8000
 
 서버는 `http://localhost:8000`에서 실행됩니다. 프론트엔드는 이 주소를 직접 호출하지 않고, Spring Boot가 `FASTAPI_BASE_URL`로 내부 호출합니다.
 
+Render 배포는 Python Native가 아니라 Docker(`python:3.11-slim`)를 쓴다. 대시보드 절차와 환경변수: [docs/RENDER_DEPLOY.md](../docs/RENDER_DEPLOY.md).
+
 ### 5. API 엔드포인트
 
 내부 서비스입니다. **프론트엔드는 이 API를 직접 호출하지 않습니다.**
@@ -127,6 +129,8 @@ knockAI/
 │       └── news_service.py
 ├── tests/
 │   └── test_ai_api.py
+├── Dockerfile
+├── .dockerignore
 ├── requirements.txt
 └── README.md
 ```

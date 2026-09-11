@@ -3,6 +3,7 @@
  */
 package com.sxxm.stockknock;
 
+import com.sxxm.stockknock.common.config.DatabaseConnectionFailureListener;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -12,7 +13,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class StockknockApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(StockknockApplication.class, args);
+		SpringApplication app = new SpringApplication(StockknockApplication.class);
+		app.addListeners(new DatabaseConnectionFailureListener());
+		app.run(args);
 	}
 
 }

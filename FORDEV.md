@@ -466,22 +466,22 @@ Spring이 FastAPI `POST /api/ai/chat`를 우선 호출하고, 5xx/timeout/연결
    - 타임아웃: 90초
    - 대화 기록을 포함하여 문맥 유지
 
-6. **FastAPI 폴백 로직** (`AIController.chat`):
-   - GPT API 호출 실패 시 FastAPI로 폴백
+6. **FastAPI 우선 + GPT 폴백** (`AIController.chat`):
+   - `FastApiService.chatWithAI()`를 먼저 호출한다
+   - 5xx / timeout / 연결 실패만 `GPTClientService` 폴백. 400 / 422 / 429는 폴백하지 않는다
    ```java
    try {
-       AIResponseResult result = aiChatService.answerQuestionWithContextAsync(...)
+       String response = fastApiService.chatWithAI(question, userId, history)
            .block(Duration.ofSeconds(90));
-       
-       if (result != null && result.isSuccess()) {
-           response = result.getContent();
-       } else {
-           // GPT 실패 시 FastAPI로 폴백
-           response = fastApiService.chatWithAI(...).block();
+       if (response != null) {
+           return response;
        }
-   } catch (Exception e) {
-       // 예외 발생 시 FastAPI로 폴백
-       response = fastApiService.chatWithAI(...).block();
+       return fallbackToGpt(question, context, historyCount);
+   } catch (FastApiClientException e) {
+       if (!e.shouldFallbackToGpt()) {
+           throw e; // 400/422/429
+       }
+       return fallbackToGpt(question, context, historyCount);
    }
    ```
 
@@ -507,9 +507,9 @@ System Prompt 생성
   ↓
 대화 기록 파싱 (ChatMessage 리스트)
   ↓
-GPTClientService.generateResponseAsync() → GPT API 직접 호출
-  ↓ (실패 시)
-FastApiService.chatWithAI() → FastAPI 폴백
+FastApiService.chatWithAI() → knockAI POST /api/ai/chat
+  ↓ (5xx / timeout / 연결 실패)
+GPTClientService.generateResponseAsync() → GPT 폴백
   ↓
 AI 응답
   ↓
@@ -519,10 +519,9 @@ AI 응답
 ```
 
 **에러 처리**:
-- GPT API 타임아웃: 90초 초과 시 FastAPI로 폴백
-- GPT API 실패: `result.isSuccess() == false` 시 FastAPI로 폴백
-- 예외 발생: `catch` 블록에서 FastAPI로 폴백
-- FastAPI도 실패하면: 에러 응답 반환 (400 Bad Request)
+- FastAPI 400 / 422 / 429: 폴백하지 않고 해당 상태 그대로 반환
+- FastAPI 5xx / timeout / 연결 실패: Spring GPT 폴백
+- GPT 폴백까지 실패하면: 에러 응답 반환
 
 ##### 4.3 PortfolioAnalysisService (포트폴리오 분석)
 
@@ -636,11 +635,11 @@ AI 재분석 수행
   ↓
 총 평가액, 총 손익, 총 수익률 계산
   ↓
-GPT 프롬프트 생성
+FastApiService.analyzePortfolio() → knockAI POST /api/ai/analyze-portfolio
+  ↓ (5xx / timeout / 연결 실패)
+GPTClientService.generateResponseAsync() → GPT 폴백
   ↓
-GPTClientService.generateResponseAsync() → GPT API 직접 호출
-  ↓
-GPT 분석 결과
+분석 결과
   ↓
 DB에 저장 (portfolio_analysis 테이블)
   ↓
@@ -648,9 +647,9 @@ DB에 저장 (portfolio_analysis 테이블)
 ```
 
 **에러 처리**:
-- GPT API 타임아웃: 90초 초과 시 `status = FAILED` 저장, 기본 메시지 반환
-- GPT API 실패: `result.isSuccess() == false` 시 `status = FAILED` 저장, 기본 메시지 반환
-- 예외 발생: `catch` 블록에서 `status = FAILED` 저장, 기본 메시지 반환
+- FastAPI 400 / 422 / 429: 폴백하지 않음
+- FastAPI 5xx / timeout / 연결 실패: GPT 폴백
+- FastAPI·GPT 모두 실패: `status = FAILED` 저장, 기본 메시지 반환
 - 포트폴리오 비어있음: 기본 메시지 반환 (`"보유 종목이 없습니다..."`)
 
 ##### 4.4 MarketBriefingService (시장 브리핑)
@@ -682,20 +681,12 @@ DB에 저장 (portfolio_analysis 테이블)
        return true;
    }
    
-   // 4. GPT 프롬프트 생성
-   String prompt = buildPrompt(today);
-   
-   // 5. GPT API 호출 (직접 호출, FastAPI 미사용)
-   AIResponseResult result = gptClientService.generateResponseAsync(prompt)
+   // 4. FastAPI 우선 호출
+   String content = fastApiService.generateMarketBriefing(today.toString(), null)
        .block(Duration.ofSeconds(90));
    
-   // 6. 결과 저장
-   if (result.isSuccess()) {
-       briefing.setContent(result.getContent());
-       briefing.setStatus(BriefingStatus.SUCCESS);
-   } else {
-       briefing.setStatus(BriefingStatus.FAILED);
-   }
+   // 5. 5xx/timeout/연결 실패만 GPT 폴백. 400/422/429는 폴백하지 않음
+   // 6. 결과 저장: 본문이 있으면 SUCCESS, FastAPI·GPT 모두 실패면 FAILED + content null
    ```
 
 3. **GPT 프롬프트** (`MarketBriefingService.buildPrompt`):
@@ -731,7 +722,7 @@ DB에 저장 (portfolio_analysis 테이블)
    - 없으면 기본 메시지: `"오늘의 시장 브리핑을 준비 중입니다. 잠시 후 다시 확인해주세요."`
 
 6. **실패 처리**:
-   - GPT 호출 실패 시: `status = FAILED`로 저장, `content = null`
+   - FastAPI·GPT 모두 실패: `status = FAILED`, `content = null`
    - 사용자에게는 기본 메시지 반환
    - 다음 스케줄러 실행 시 재시도 가능
 
@@ -741,11 +732,11 @@ DB에 저장 (portfolio_analysis 테이블)
   ↓
 MarketBriefingService.generateTodayGlobalBriefing()
   ↓
-오늘 날짜 기준 프롬프트 생성 (뉴스 데이터 없음)
+FastApiService.generateMarketBriefing() → knockAI POST /api/ai/market-briefing
+  ↓ (5xx / timeout / 연결 실패)
+GPTClientService.generateResponseAsync() → GPT 폴백
   ↓
-GPTClientService.generateResponseAsync() → GPT API 직접 호출
-  ↓
-GPT가 학습 데이터 기반으로 5줄 요약 생성
+브리핑 본문 생성
   ↓
 DB에 저장 (user_id = 0, status = SUCCESS)
   ↓
@@ -757,9 +748,9 @@ MarketBriefingService.getTodayGlobalBriefing() → DB에서만 조회
 ```
 
 **에러 처리**:
-- GPT API 타임아웃: 90초 초과 시 `status = FAILED` 저장
-- GPT API 실패: `result.isSuccess() == false` 시 `status = FAILED` 저장
-- 예외 발생: `catch` 블록에서 `status = FAILED` 저장
+- FastAPI 400 / 422 / 429: 폴백하지 않음
+- FastAPI 5xx / timeout / 연결 실패: GPT 폴백
+- FastAPI·GPT 모두 실패: `status = FAILED`, `content = null`
 - 사용자 조회 시: 실패 상태면 기본 메시지 반환
 
 #### 데이터베이스 스키마

@@ -60,8 +60,10 @@
               │  ✅ Swagger UI                      │
               │                                    │
               │  ┌─────────────────────────────┐  │
-              │  │  내부 FastAPI 호출           │  │
-              │  │  (WebClient 사용)            │  │
+              │  │  FastAPI 우선 호출           │  │
+              │  │  (WebClient)                 │  │
+              │  │  GPT 폴백: 5xx/timeout/연결  │  │
+              │  │  400/422/429는 폴백 없음     │  │
               │  └───────────┬─────────────────┘  │
               └──────────────┼────────────────────┘
                              │
@@ -71,10 +73,10 @@
               ┌───────────────────────────────────┐
               │      FastAPI (Port 8000)          │
               │                                    │
-              │  ✅ AI 서비스 (GPT-4)              │
+              │  ✅ AI 1차 경로 (OpenAI)           │
+              │  ✅ 채팅/포트폴리오/브리핑/유튜브  │
               │  ✅ 뉴스 수집/분석                 │
               │  ✅ 주가 데이터 수집               │
-              │  ✅ 스케줄러                       │
               └──────────────┬────────────────────┘
                              │
                              │
@@ -106,7 +108,8 @@
     - 포트폴리오 구성 변경 시에만 AI 재분석 (해시 기반 감지)
     - 사용자별 1개 분석 결과만 유지 (DB 저장)
     - 불필요한 GPT API 호출 방지로 비용 절감
-    - 백엔드에서 직접 GPT API 호출 (FastAPI 폴백)
+    - FastAPI(knockAI) 우선 호출, 5xx/timeout/연결 실패 시에만 Spring GPT 폴백
+    - 400/422/429는 폴백 없음
     - 객관적이고 중립적인 리포트 톤 유지
 
 ✅ 관심 종목 관리
@@ -120,13 +123,13 @@
   - 뉴스 조회 (FastAPI에서 수집된 뉴스)
   - 뉴스 AI 분석 (FastAPI 호출)
   - **오늘의 시장 브리핑**
-    - 하루 1회 GPT로 생성 (스케줄러가 장 시작 전 자동 생성)
+    - 하루 1회 FastAPI로 생성, 장애 시 GPT 폴백 (스케줄러가 장 시작 전 자동 생성)
     - 전역 공유 콘텐츠 (모든 사용자 동일 브리핑)
     - 사용자 관심 종목을 반영한 맞춤형 브리핑
     - 실패 시에도 기본 메시지 제공 (서비스 안정성)
 
 ✅ AI 채팅
-  - AI 채팅 요청 처리 (백엔드에서 직접 GPT API 호출, FastAPI 폴백)
+  - AI 채팅: FastAPI 우선, 5xx/timeout/연결 실패 시에만 Spring GPT 폴백
   - 질문 의도 파악 개선 (일반 개념 vs 특정 종목 구분)
 
 ✅ API 문서
@@ -136,9 +139,9 @@
 
 #### FastAPI (knockAI) - AI 및 데이터 처리 중심, 내부 서비스
 ```
-✅ AI 서비스 (Spring Boot에서 호출, 폴백용)
-  - AI 채팅 (GPT-4) - 백엔드 직접 호출 실패 시 폴백
-  - 포트폴리오 AI 분석 - 백엔드 직접 호출 실패 시 폴백
+✅ AI 서비스 (Spring Boot가 우선 호출하는 1차 경로)
+  - AI 채팅 / 포트폴리오 분석 / 시장 브리핑 / 유튜브 분석
+  - 동일 패턴: knockAI가 OpenAI를 호출하고, Spring은 5xx/timeout/연결 실패 시에만 GPT 폴백
   - 뉴스 AI 분석
 
 ✅ 뉴스 처리
@@ -315,9 +318,8 @@ stockknock/
 
 #### Phase 2: AI 서비스 이전 ✅
 1. **AI 서비스** ✅
-   - AI 채팅 → 백엔드에서 직접 GPT API 호출 (FastAPI 폴백)
+   - AI 채팅 / 포트폴리오 / 시장 브리핑 / 유튜브 → FastAPI 우선, GPT 폴백
    - 뉴스 분석 → FastAPI (Spring Boot가 내부 호출)
-   - 포트폴리오 분석 → 백엔드에서 직접 GPT API 호출 (FastAPI 폴백)
    - 질문 의도 파악 개선 (일반 개념 vs 특정 종목 구분)
    - 프롬프트 개선으로 구체적이고 실용적인 투자 조언 제공
 
@@ -347,12 +349,11 @@ stockknock/
 
 ### 🔄 현재 아키텍처
 
-**프론트엔드 → Spring Boot → (FastAPI 또는 GPT API 직접 호출) → PostgreSQL**
+**프론트엔드 → Spring Boot → FastAPI(knockAI) → OpenAI. FastAPI 장애 시에만 Spring → GPT**
 
 - 프론트엔드는 오직 Spring Boot API만 호출
-- Spring Boot가 필요 시 FastAPI를 내부적으로 호출하거나 GPT API를 직접 호출
-- AI 채팅: 백엔드에서 직접 GPT API 호출 (FastAPI 폴백)
-- 포트폴리오 분석: 백엔드에서 직접 GPT API 호출 (FastAPI 폴백)
+- Spring은 AI 4종(채팅/포트폴리오/브리핑/유튜브)을 FastAPI에 먼저 호출한다
+- 폴백: 5xx / timeout / 연결 실패만 Spring `GPTClientService`. 400 / 422 / 429는 폴백 없음
 - 모든 데이터는 PostgreSQL에 저장
 - 보안, 로깅, 제한은 Spring Boot에서 중앙 관리
 

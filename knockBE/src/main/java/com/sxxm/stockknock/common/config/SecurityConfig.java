@@ -49,8 +49,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/public/**").permitAll()
                         .requestMatchers("/api/news/**").permitAll() // 뉴스는 공개 API (수집 포함)
                         .requestMatchers("/api/youtube/**").permitAll() // 유튜버 브리핑 공개 API
-                        // 컨트롤러는 app.internal-trigger.enabled=true 일 때만 등록된다.
-                        // prod 는 강제 false. IP 제한은 Docker NAT 때문에 여기 두지 않음 (TODO).
+                        // TODO: /api/internal/** 는 운영 프록시(nginx/ALB 등)에서 외부 접근을 차단해야 함.
+                        // 현재는 app.internal-trigger.enabled=false(prod 고정)로만 방어되고 있어,
+                        // 플래그가 실수로 true가 되는 경우 permitAll 상태로 노출됨.
                         .requestMatchers("/api/internal/fallback-verify/**").permitAll()
                         .requestMatchers("/api/stocks/**").permitAll() // 주식 정보도 공개
                         .anyRequest().authenticated()
