@@ -1,12 +1,12 @@
 -- ============================================
 -- StocKKnock Database Schema
--- PostgreSQL 12+ (AWS RDS / 로컬)
+-- PostgreSQL 12+ (Supabase / AWS RDS / 로컬)
 -- ============================================
 --
 -- 엔티티 스키마의 소스는 JPA (@Entity). Flyway 없음.
 -- 빈 RDS 최초 기동은 application-prod 의 ddl-auto=update 가 테이블을 만든다.
--- 이 파일은 참고용이며 Hibernate 엔티티보다 뒤처질 수 있다
--- (예: market_briefing.status). 빈 RDS에 이 파일을 먼저 돌리지 말 것.
+-- 새 Supabase DB에서는 이 파일을 한 번 실행한 뒤 supabase 프로필로 검증한다.
+-- 기존 테이블 변경은 별도 마이그레이션이 필요하다.
 --
 -- ── 로컬 psql 실행 (참고) ──────────────────────────────────────────────────
 --   psql -U your_db_user -d stockknockdb -h localhost -f schema.sql
@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS stock_price_history (
     stock_symbol VARCHAR(20) NOT NULL REFERENCES stocks(symbol) ON DELETE CASCADE,
     price NUMERIC(18,4) NOT NULL,
     open NUMERIC(18,4),
+    previous_close NUMERIC(18,4),
     high NUMERIC(18,4),
     low NUMERIC(18,4),
     volume BIGINT,
@@ -209,7 +210,8 @@ CREATE TABLE IF NOT EXISTS market_briefing (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     date DATE NOT NULL,
-    content TEXT NOT NULL,
+    content TEXT,
+    status VARCHAR(255) NOT NULL DEFAULT 'SUCCESS',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, date)
 );

@@ -3,7 +3,7 @@
 기본 경로는 [루트 README](../README.md)의 Docker Compose입니다. 별도 호스팅을 유지할 때는 아래 순서로 설정하세요.
 
 1. PostgreSQL 전용 DB를 준비합니다. 기존 DB는 백업과 스키마 호환성 검증을 먼저 진행하세요. 두 서비스가 같은 DB에 연결해야 합니다.
-2. Spring 서비스의 루트는 `knockBE`, 빌드는 해당 Dockerfile입니다. `SPRING_PROFILES_ACTIVE=prod`, `DB_URL=jdbc:postgresql://HOST:5432/DB`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSLMODE=require`, `SKJWT_SECRET`, `INTERNAL_API_TOKEN`, `TZ=Asia/Seoul`을 등록하세요. /health를 확인합니다.
+2. Spring 서비스의 루트는 `knockBE`, 빌드는 해당 Dockerfile입니다. `SPRING_PROFILES_ACTIVE=supabase`(RDS는 `prod`), `DB_URL=jdbc:postgresql://HOST:5432/DB?sslmode=require`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSLMODE=require`, `SKJWT_SECRET`, `INTERNAL_API_TOKEN`, `TZ=Asia/Seoul`을 등록하세요. /health를 확인합니다.
 3. AI 서비스의 루트는 `knockAI`, 빌드는 해당 Dockerfile입니다. `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DB?sslmode=require`, 동일한 `INTERNAL_API_TOKEN`, `TZ=Asia/Seoul`을 등록하세요. URI 사용자명과 비밀번호의 특수문자는 퍼센트 인코딩합니다. /health는 프로세스 상태만 확인합니다.
 4. Spring의 `FASTAPI_BASE_URL`을 AI 서비스 내부 주소로 지정합니다. 두 서비스에 OPENAI_API_KEY와 GPT_MODEL을, AI에 NEWS_API_KEY를, Spring에 YOUTUBE_API_KEY·ADMIN_USER_ID·메일 설정을 등록합니다.
 5. 정적 사이트의 루트는 `knockFE`, 빌드는 `npm ci && npm run build`, 게시 폴더는 `dist`입니다. Node 22.12 이상을 사용하고 빌드 전에 `VITE_API_BASE_URL=https://백엔드주소/api`를 등록합니다. SPA 경로는 /index.html로 rewrite합니다.
@@ -87,19 +87,17 @@ curl -sf http://localhost:8000/health
 
 ---
 
-## knockBE — AWS RDS 전환 (빈 DB로 새로 시작)
+## 현재 Render 배포와 Supabase 스키마
 
-**운영 영향:** Supabase 프로젝트(`db.lrgnxguazcusxhttinfi.supabase.co`)는 삭제되어 복구 불가하다. 사용자·포트폴리오·관심종목·뉴스·유튜버 분석은 전부 유실된 것으로 간주한다. 기존 사용자는 **재가입**해야 한다. 데이터 마이그레이션은 하지 않는다.
+두 서비스에 같은 Supabase Session Pooler(5432)의 호스트와 사용자명을 사용한다. 백엔드는 공통 Hibernate 설정으로 `createdAt`을 `created_at`에 매핑한다.
 
-이미 Docker 런타임이다. Root Directory `knockBE`, Dockerfile `./Dockerfile`, `0.0.0.0`/`$PORT` 바인딩.
+- 새 DB에서는 [schema.sql](../knockBE/src/main/resources/db/schema.sql)을 한 번 실행한다.
+- 이전 schema.sql로 만든 DB에는 [보완 SQL](../knockBE/src/main/resources/db/upgrade_stock_briefing.sql)을 적용한다. 기존 운영 DB에는 이미 반영했다.
+- `supabase` 프로필은 시작 시 스키마를 검증한다. 초기화 후 `SPRING_SQL_INIT_MODE=never`를 유지한다.
 
-2026-09-11 기준 실패 원인: `SPRING_PROFILES_ACTIVE=supabase` 인데 위 호스트 DNS 실패. AWS RDS는 아직 미프로비저닝. Render Postgres도 없음.
+## knockBE — AWS RDS 전환 시에만 적용
 
-`application-supabase.properties` 는 deprecated. 리네이밍(`aws` 등)은 범위가 커서 보류(파일 상단 TODO). Render는 **`prod`** 프로필을 쓴다.
-
-### 스키마 생성 방식
-
-Flyway 스크립트(`db/migration/`)는 없다. `schema.sql`은 참고용이며 엔티티보다 뒤처질 수 있다 (`market_briefing.status` 등). 빈 RDS에 `schema.sql`을 먼저 실행하지 말 것.
+빈 RDS에는 schema.sql을 먼저 실행하지 않는다. 아래 절차는 기존 데이터를 이전하지 않는다.
 
 `prod` 기본값: `spring.jpa.hibernate.ddl-auto=${JPA_DDL_AUTO:update}`. 최초 기동 시 Hibernate가 `@Entity` 기준으로 테이블을 만든다.
 
