@@ -9,8 +9,14 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
-@EnableScheduling // 스케줄러 활성화
+
 public class StockknockApplication {
+    @org.springframework.context.annotation.Configuration
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            name = "app.scheduling.enabled", matchIfMissing = true)
+    @EnableScheduling
+    static class Scheduling {}
+
 
 	public static void main(String[] args) {
 		SpringApplication app = new SpringApplication(StockknockApplication.class);

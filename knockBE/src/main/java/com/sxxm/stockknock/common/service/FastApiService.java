@@ -50,22 +50,9 @@ public class FastApiService {
                         })
                 .bodyToMono(Map.class)
                 .timeout(Duration.ofSeconds(10))
-                .map(response -> {
-                    Object price = response.get("price");
-                    if (price == null) {
-                        return null;  // null 반환
-                    }
-                    if (price instanceof Number) {
-                        return BigDecimal.valueOf(((Number) price).doubleValue());
-                    } else if (price instanceof String) {
-                        return new BigDecimal((String) price);
-                    }
-                    return null;  // null 반환 (BigDecimal.ZERO 대신)
-                })
-                .doOnError(error -> {
-                    // 에러 로그는 상위에서 처리
-                })
-                .onErrorReturn(null);  // null 반환 (BigDecimal.ZERO 대신)
+                .mapNotNull(response -> response.get("price"))
+                .map(value -> new BigDecimal(value.toString()))
+                .filter(price -> price.signum() > 0);
     }
 
     /**

@@ -29,6 +29,9 @@ import java.util.List;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    @org.springframework.beans.factory.annotation.Value("${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}")
+    private String[] allowedOrigins;
+
     @Autowired
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
@@ -36,6 +39,7 @@ public class SecurityConfig {
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http.csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> res.setStatus(401)))
                 .authorizeHttpRequests(auth -> auth
                         // Swagger 관련 경로를 먼저 허용 (순서 중요!)
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/swagger-ui/index.html").permitAll()
@@ -44,16 +48,10 @@ public class SecurityConfig {
                         .requestMatchers("/webjars/**").permitAll()
                         .requestMatchers("/configuration/**", "/configuration/ui", "/configuration/security").permitAll()
                         .requestMatchers("/favicon.ico", "/error").permitAll()
-                        // API 경로 (순서 중요: 구체적인 경로를 먼저!)
-                        .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/api/public/**").permitAll()
-                        .requestMatchers("/api/news/**").permitAll() // 뉴스는 공개 API (수집 포함)
-                        .requestMatchers("/api/youtube/**").permitAll() // 유튜버 브리핑 공개 API
-                        // TODO: /api/internal/** 는 운영 프록시(nginx/ALB 등)에서 외부 접근을 차단해야 함.
-                        // 현재는 app.internal-trigger.enabled=false(prod 고정)로만 방어되고 있어,
-                        // 플래그가 실수로 true가 되는 경우 permitAll 상태로 노출됨.
-                        .requestMatchers("/api/internal/fallback-verify/**").permitAll()
-                        .requestMatchers("/api/stocks/**").permitAll() // 주식 정보도 공개
+                        .requestMatchers("/health", "/api/auth/login", "/api/auth/register").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/news/**", "/api/youtube/**", "/api/stocks/**").permitAll()
+                        .requestMatchers("/api/admin/**", "/api/internal/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .sessionManagement(session -> session
@@ -68,7 +66,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList("http://localhost:5173", "http://localhost:3000"));
+        configuration.setAllowedOrigins(Arrays.asList(allowedOrigins));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);

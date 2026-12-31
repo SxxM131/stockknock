@@ -1,3 +1,20 @@
+# Render 분리 배포 설정
+
+기본 경로는 [루트 README](../README.md)의 Docker Compose입니다. 별도 호스팅을 유지할 때는 아래 순서로 설정하세요.
+
+1. PostgreSQL 전용 DB를 준비합니다. 기존 DB는 백업과 스키마 호환성 검증을 먼저 진행하세요. 두 서비스가 같은 DB에 연결해야 합니다.
+2. Spring 서비스의 루트는 `knockBE`, 빌드는 해당 Dockerfile입니다. `SPRING_PROFILES_ACTIVE=prod`, `DB_URL=jdbc:postgresql://HOST:5432/DB`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSLMODE=require`, `SKJWT_SECRET`, `INTERNAL_API_TOKEN`, `TZ=Asia/Seoul`을 등록하세요. /health를 확인합니다.
+3. AI 서비스의 루트는 `knockAI`, 빌드는 해당 Dockerfile입니다. `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DB?sslmode=require`, 동일한 `INTERNAL_API_TOKEN`, `TZ=Asia/Seoul`을 등록하세요. URI 사용자명과 비밀번호의 특수문자는 퍼센트 인코딩합니다. /health는 프로세스 상태만 확인합니다.
+4. Spring의 `FASTAPI_BASE_URL`을 AI 서비스 내부 주소로 지정합니다. 두 서비스에 OPENAI_API_KEY와 GPT_MODEL을, AI에 NEWS_API_KEY를, Spring에 YOUTUBE_API_KEY·ADMIN_USER_ID·메일 설정을 등록합니다.
+5. 정적 사이트의 루트는 `knockFE`, 빌드는 `npm ci && npm run build`, 게시 폴더는 `dist`입니다. Node 22.12 이상을 사용하고 빌드 전에 `VITE_API_BASE_URL=https://백엔드주소/api`를 등록합니다. SPA 경로는 /index.html로 rewrite합니다.
+6. Spring의 `CORS_ALLOWED_ORIGINS`에 프런트엔드 HTTPS 출처를 입력하고 재배포합니다. 자동 수집을 위해 상시 실행되는 Spring 인스턴스를 하나 유지합니다.
+
+---
+
+## 이전 배포 기록
+
+아래 내용은 과거 장애 조사 기록으로, 설정은 위 절차를 우선하세요.
+
 # Render 배포 가이드
 
 대상 서비스: `stockknockAI` (`https://stockknockai.onrender.com`), `stockknockBE` (`https://stockknockbe.onrender.com`).
@@ -31,7 +48,7 @@ cd knockAI
 docker build -t knockai-test .
 docker run --rm -p 8000:8000 \
   -e PORT=8000 \
-  -e OPENAI_API_KEY=sk-test-dummy \
+  -e OPENAI_API_KEY \
   -e DATABASE_URL=sqlite:////tmp/knockai.db \
   knockai-test
 curl -sf http://localhost:8000/health

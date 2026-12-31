@@ -23,7 +23,7 @@ import java.util.Map;
  * - Yahoo Finance, Alpha Vantage, Twelve Data 지원
  * - 가격 이력을 DB에 저장 (StockPriceHistory)
  * - 모든 종목 가격 일괄 업데이트
- * - 스케줄러에서 호출되어 장 종료 후 가격 갱신
+ * - 스케줄러에서 국가별 시세 갱신
  */
 @Service
 public class StockPriceService {
@@ -61,7 +61,8 @@ public class StockPriceService {
      * Yahoo Finance API를 통해 주식 가격 업데이트
      * 무료 API, 제한: 초당 2회 요청
      */
-    public void updateStockPriceFromYahooFinance(String symbol) {
+    public boolean updateStockPriceFromYahooFinance(String symbol) {
+        if (!stockRepository.existsById(symbol)) return false;
         try {
             // 한국 주식 심볼 변환
             String yahooSymbol = convertKoreanSymbol(symbol);
@@ -89,30 +90,37 @@ public class StockPriceService {
                         if (stock != null) {
                             // 타입 안전하게 값 추출
                             Number priceNum = (Number) meta.get("regularMarketPrice");
-                            Number prevCloseNum = (Number) meta.get("previousClose");
+                            Number prevCloseNum = (Number) meta.getOrDefault("chartPreviousClose", meta.get("previousClose"));
                             Number highNum = (Number) meta.get("regularMarketDayHigh");
                             Number lowNum = (Number) meta.get("regularMarketDayLow");
                             Number volumeNum = (Number) meta.get("regularMarketVolume");
                             
-                            if (priceNum != null) {
+                            if (priceNum != null && priceNum.doubleValue() > 0) {
                                 BigDecimal price = BigDecimal.valueOf(priceNum.doubleValue());
                                 BigDecimal previousClose = prevCloseNum != null ? BigDecimal.valueOf(prevCloseNum.doubleValue()) : null;
                                 BigDecimal dayHigh = highNum != null ? BigDecimal.valueOf(highNum.doubleValue()) : null;
                                 BigDecimal dayLow = lowNum != null ? BigDecimal.valueOf(lowNum.doubleValue()) : null;
                                 Long volume = volumeNum != null ? volumeNum.longValue() : null;
                                 
-                                // StockPriceHistory에 저장
+                                Number epoch = (Number) meta.get("regularMarketTime");
+                                if (epoch == null) return false;
+                                LocalDateTime quotedAt = LocalDateTime.ofInstant(
+                                        java.time.Instant.ofEpochSecond(epoch.longValue()), java.time.ZoneId.systemDefault());
+                                if (priceHistoryRepository.findTopByStockSymbolOrderByTimestampDesc(symbol)
+                                        .filter(last -> !last.getTimestamp().isBefore(quotedAt)).isPresent()) {
+                                    return true;
+                                }
                                 StockPriceHistory priceHistory = StockPriceHistory.builder()
                                         .stock(stock)
                                         .price(price)
-                                        .open(previousClose)
+                                        .previousClose(previousClose)
                                         .high(dayHigh)
                                         .low(dayLow)
                                         .volume(volume)
-                                        .timestamp(LocalDateTime.now())
+                                        .timestamp(quotedAt)
                                         .build();
                                 priceHistoryRepository.save(priceHistory);
-                                System.out.println("Yahoo Finance 가격 저장 성공: " + symbol + " = " + price);
+                                return true;
                             }
                         }
                     }
@@ -121,6 +129,7 @@ public class StockPriceService {
         } catch (Exception e) {
             System.err.println("Yahoo Finance API 오류: " + symbol + " - " + e.getMessage());
         }
+        return false;
     }
 
     /**
@@ -163,7 +172,7 @@ public class StockPriceService {
                         StockPriceHistory priceHistory = StockPriceHistory.builder()
                                 .stock(stock)
                                 .price(new BigDecimal(price))
-                                .open(previousClose != null && !previousClose.isEmpty() ? new BigDecimal(previousClose) : null)
+                                .previousClose(previousClose != null && !previousClose.isEmpty() ? new BigDecimal(previousClose) : null)
                                 .high(high != null && !high.isEmpty() ? new BigDecimal(high) : null)
                                 .low(low != null && !low.isEmpty() ? new BigDecimal(low) : null)
                                 .volume(volume != null && !volume.isEmpty() ? Long.parseLong(volume) : null)
@@ -174,7 +183,7 @@ public class StockPriceService {
                 }
             }
         } catch (Exception e) {
-            System.err.println("Alpha Vantage API 오류: " + symbol + " - " + e.getMessage());
+            System.err.println("Alpha Vantage API 오류: " + symbol);
         }
     }
 
@@ -217,15 +226,15 @@ public class StockPriceService {
                 }
             }
         } catch (Exception e) {
-            System.err.println("Twelve Data API 오류: " + symbol + " - " + e.getMessage());
+            System.err.println("Twelve Data API 오류: " + symbol);
         }
     }
 
     /**
      * 모든 주식 가격 업데이트 (우선순위: Yahoo Finance > Alpha Vantage > Twelve Data)
      */
-    public void updateAllStockPrices() {
-        List<Stock> stocks = stockRepository.findAll();
+    public void updateStockPrices(String country) {
+        List<Stock> stocks = stockRepository.findByCountry(country);
         
         for (Stock stock : stocks) {
             try {

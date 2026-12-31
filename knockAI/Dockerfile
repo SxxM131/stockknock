@@ -17,6 +17,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY tests ./tests
+RUN python -m unittest discover -s tests
 
 RUN chown -R app:app /app
 USER app

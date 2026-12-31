@@ -16,11 +16,11 @@ WORKDIR /app
 COPY gradlew settings.gradle build.gradle ./
 COPY gradle ./gradle
 RUN chmod +x gradlew \
-    && ./gradlew dependencies --no-daemon || true
+    && ./gradlew dependencies --no-daemon
 
-# 소스 복사 후 빌드 (테스트는 배포 빌드에서 스킵)
+# 소스 복사 후 빌드 및 테스트
 COPY src ./src
-RUN ./gradlew bootJar --no-daemon -x test \
+RUN ./gradlew test bootJar --no-daemon \
     && JAR=$(ls build/libs/*.jar | grep -v plain | head -n1) \
     && cp "$JAR" /app/app.jar
 

@@ -2,17 +2,29 @@ import { apiClient } from './client';
 import type { StockDto } from './stock';
 
 // PortfolioDto interface
-export interface PortfolioDto {
+interface Holding {
   id: number;
   portfolioId: number;
   portfolioName: string;
   stock: StockDto;
   quantity: number;
   avgBuyPrice: number;
+}
+
+export type PortfolioDto = Holding & ({
   currentPrice: number;
   totalValue: number;
   profitLoss: number;
   profitLossRate: number;
+} | {
+  currentPrice: null;
+  totalValue: null;
+  profitLoss: null;
+  profitLossRate: null;
+});
+
+export function hasPrices(items?: PortfolioDto[]): items is (PortfolioDto & {currentPrice: number})[] {
+  return !!items?.length && items.every(item => item.currentPrice !== null);
 }
 
 export interface PortfolioAnalysisDto {
@@ -30,18 +42,10 @@ export const portfolioAPI = {
   },
 
   add: async (stockSymbol: string, quantity: number, avgBuyPrice: number): Promise<PortfolioDto> => {
-    console.log('portfolioAPI.add called with:', { stockSymbol, quantity, avgBuyPrice });
-    try {
-      const response = await apiClient.post<PortfolioDto>('/portfolio', {
-        stockSymbol,
-        quantity,
-        avgBuyPrice
-      });
-      return response.data;
-    } catch (error: any) {
-      console.error('Portfolio add error:', error.response?.data || error.message);
-      throw error;
-    }
+    const response = await apiClient.post<PortfolioDto>('/portfolio', {
+      stockSymbol, quantity, avgBuyPrice,
+    });
+    return response.data;
   },
 
   update: async (portfolioId: number, quantity?: number, avgBuyPrice?: number): Promise<PortfolioDto> => {

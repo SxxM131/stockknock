@@ -21,7 +21,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = {"http://localhost:5173", "http://localhost:3000"})
 public class AuthController {
 
     @Autowired
@@ -30,6 +29,12 @@ public class AuthController {
     @Autowired
     private JwtUtil jwtUtil;
 
+    private String publicMessage(Exception e) {
+        if (e.getClass() == RuntimeException.class || e.getClass() == IllegalArgumentException.class
+                || e.getClass() == IllegalStateException.class) return e.getMessage();
+        return "요청을 처리하지 못했습니다.";
+    }
+
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody AuthRequest request) {
         try {
@@ -37,7 +42,7 @@ public class AuthController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             Map<String, String> errorResponse = new HashMap<>();
-            errorResponse.put("message", e.getMessage());
+            errorResponse.put("message", publicMessage(e));
             return ResponseEntity.badRequest().body(errorResponse);
         }
     }
@@ -49,7 +54,7 @@ public class AuthController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             Map<String, String> errorResponse = new HashMap<>();
-            errorResponse.put("message", e.getMessage());
+            errorResponse.put("message", publicMessage(e));
             return ResponseEntity.badRequest().body(errorResponse);
         }
     }
@@ -71,7 +76,7 @@ public class AuthController {
             jwtUtil.getUserIdFromToken(token); // 토큰 유효성 검증
             
             String newEmail = request.get("newEmail");
-            if (newEmail == null || newEmail.isEmpty()) {
+            if (newEmail == null || !newEmail.matches("[^@\\s]+@[^@\\s]+")) {
                 return ResponseEntity.badRequest().build();
             }
             
@@ -82,7 +87,7 @@ public class AuthController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             Map<String, String> response = new HashMap<>();
-            response.put("error", e.getMessage());
+            response.put("error", publicMessage(e));
             return ResponseEntity.badRequest().body(response);
         }
     }
@@ -115,7 +120,7 @@ public class AuthController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             Map<String, String> response = new HashMap<>();
-            response.put("error", e.getMessage());
+            response.put("error", publicMessage(e));
             return ResponseEntity.badRequest().body(response);
         }
     }
@@ -138,7 +143,7 @@ public class AuthController {
             return ResponseEntity.ok(userDto);
         } catch (Exception e) {
             Map<String, String> response = new HashMap<>();
-            response.put("error", e.getMessage());
+            response.put("error", publicMessage(e));
             return ResponseEntity.badRequest().body(response);
         }
     }
@@ -163,7 +168,7 @@ public class AuthController {
             return ResponseEntity.ok(userDto);
         } catch (Exception e) {
             Map<String, String> response = new HashMap<>();
-            response.put("error", e.getMessage());
+            response.put("error", publicMessage(e));
             return ResponseEntity.badRequest().body(response);
         }
     }
@@ -191,7 +196,7 @@ public class AuthController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             Map<String, String> response = new HashMap<>();
-            response.put("error", e.getMessage());
+            response.put("error", publicMessage(e));
             return ResponseEntity.badRequest().body(response);
         }
     }
@@ -225,7 +230,7 @@ public class AuthController {
             return ResponseEntity.ok(userDto);
         } catch (Exception e) {
             Map<String, String> response = new HashMap<>();
-            response.put("error", e.getMessage());
+            response.put("error", publicMessage(e));
             return ResponseEntity.badRequest().body(response);
         }
     }

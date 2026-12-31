@@ -27,7 +27,7 @@ _base_dir = Path(__file__).resolve().parent.parent  # knockAI/
 # Supabase 프로필: SUPABASE=1 이거나 .env.supabase 파일이 있을 때 우선 로드
 _supabase_env = _base_dir / ".env.supabase"
 if os.getenv("SUPABASE") == "1" or _supabase_env.exists():
-    load_dotenv(_supabase_env, override=True)
+    load_dotenv(_supabase_env, override=False)
 
 # 공통 .env (없어도 오류 없음)
 load_dotenv(_base_dir / ".env", override=False)

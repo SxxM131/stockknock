@@ -54,3 +54,7 @@ out/
 ### VS Code ###
 .vscode/
 .DS_Store
+
+.env.*
+!.env.example
+.venv/

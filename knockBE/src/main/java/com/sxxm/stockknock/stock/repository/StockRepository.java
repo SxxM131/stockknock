@@ -19,7 +19,7 @@ import java.util.Optional;
 public interface StockRepository extends JpaRepository<Stock, String> {
     Optional<Stock> findBySymbol(String symbol);
     List<Stock> findByCountry(String country);
-    List<Stock> findByNameContaining(String name);
+    List<Stock> findByNameContainingIgnoreCaseOrSymbolContainingIgnoreCase(String name, String symbol);
     List<Stock> findByIndustry(String industry);
 }
 

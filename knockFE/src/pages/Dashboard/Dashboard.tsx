@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import { portfolioAPI } from '../../api/portfolio';
 import { newsAPI } from '../../api/news';
 import { watchlistAPI } from '../../api/watchlist';
@@ -25,18 +25,21 @@ const Dashboard: React.FC = () => {
 
   const { data: portfolio } = useQuery({
     queryKey: ['portfolio'],
+    refetchInterval: 60000,
     queryFn: () => portfolioAPI.getAll(),
     enabled: isAuthenticated, // 인증된 경우에만 호출
   });
 
   const { data: watchlist } = useQuery({
     queryKey: ['watchlist'],
+    refetchInterval: 60000,
     queryFn: () => watchlistAPI.getAll(),
     enabled: isAuthenticated, // 인증된 경우에만 호출
   });
 
   const { data: alerts } = useQuery({
     queryKey: ['alerts'],
+    refetchInterval: 60000,
     queryFn: () => alertsAPI.getAll(),
     enabled: isAuthenticated, // 인증된 경우에만 호출
   });
@@ -48,8 +51,8 @@ const Dashboard: React.FC = () => {
     enabled: isAuthenticated, // 인증된 경우에만 호출
   });
 
-  const totalValue = portfolio?.reduce((sum, item) => sum + item.totalValue, 0) || 0;
-  const totalProfitLoss = portfolio?.reduce((sum, item) => sum + item.profitLoss, 0) || 0;
+  const totalValue = portfolio?.reduce((sum, item) => sum + (item.totalValue ?? 0), 0) || 0;
+  const totalProfitLoss = portfolio?.reduce((sum, item) => sum + (item.profitLoss ?? 0), 0) || 0;
   const activeAlertsCount = alerts?.filter((alert) => !alert.triggered).length || 0;
 
   return (
@@ -58,6 +61,7 @@ const Dashboard: React.FC = () => {
 
       <main className="dashboard-content">
         <PortfolioHeroCard
+          pending={portfolio?.some(item => item.currentPrice === null)}
           totalValue={totalValue}
           totalProfitLoss={totalProfitLoss}
           activeAlertsCount={activeAlertsCount}

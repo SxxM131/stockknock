@@ -3,11 +3,6 @@ import type { StockDto } from './stock';
 
 export interface PriceAlert {
   id: number;
-  user: {
-    id: number;
-    username: string;
-    email: string;
-  };
   stock: StockDto;
   alertType: 'TARGET' | 'STOP_LOSS' | 'PERCENT';
   targetPrice?: number;

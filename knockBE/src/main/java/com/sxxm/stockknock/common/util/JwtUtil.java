@@ -24,45 +24,10 @@ public class JwtUtil {
 
     private static final int MIN_SECRET_LENGTH = 64; // 최소 64 bytes
 
-    /**
-     * JWT Secret 길이 검증 (보안 강화)
-     * 최소 64 bytes 이상이어야 함
-     * 프로덕션 환경에서만 엄격하게 검증
-     */
     @PostConstruct
     public void validateSecret() {
-        if (secret == null || secret.isEmpty()) {
-            throw new IllegalStateException("JWT_SECRET이 설정되지 않았습니다. 환경 변수를 확인하세요.");
-        }
-
-        int secretLength = secret.getBytes(StandardCharsets.UTF_8).length;
-        
-        // 프로덕션 환경 체크 (환경 변수 또는 프로파일로 확인)
-        String activeProfile = System.getProperty("spring.profiles.active", "");
-        boolean isProduction = activeProfile.contains("prod") || activeProfile.contains("production");
-        
-        if (secretLength < MIN_SECRET_LENGTH) {
-            if (isProduction) {
-                // 프로덕션 환경에서는 엄격하게 검증
-                throw new IllegalStateException(
-                    String.format(
-                        "보안 위험: 프로덕션 환경에서는 JWT_SECRET이 최소 %d bytes 이상이어야 합니다. 현재 길이: %d bytes. " +
-                        "다음 명령어로 안전한 키를 생성하세요: " +
-                        "openssl rand -base64 64 | tr -d '\n'",
-                        MIN_SECRET_LENGTH, secretLength
-                    )
-                );
-            } else {
-                // 개발 환경에서는 경고만 출력
-                System.err.println(
-                    String.format(
-                        "⚠️  경고: JWT_SECRET이 %d bytes 미만입니다 (현재: %d bytes). " +
-                        "프로덕션 환경에서는 최소 %d bytes 이상이어야 합니다. " +
-                        "생성 명령어: openssl rand -base64 64 | tr -d '\n'",
-                        MIN_SECRET_LENGTH, secretLength, MIN_SECRET_LENGTH
-                    )
-                );
-            }
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_LENGTH) {
+            throw new IllegalStateException("SKJWT_SECRET must contain at least 64 bytes");
         }
     }
 

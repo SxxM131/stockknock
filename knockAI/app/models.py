@@ -14,8 +14,8 @@ class Stock(Base):
     country = Column(String(50))
     industry = Column(String(100))
     currency = Column(String(10))
-    created_at = Column(DateTime, default=func.now())
-    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+    created_at = Column("createdat", DateTime, default=func.now())
+    updated_at = Column("updatedat", DateTime, default=func.now(), onupdate=func.now())
 
 
 class StockPriceHistory(Base):
@@ -29,7 +29,7 @@ class StockPriceHistory(Base):
     low = Column(Numeric(18, 4))
     volume = Column(BigInteger)
     timestamp = Column(DateTime, nullable=False)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column("createdat", DateTime, default=func.now())
 
 
 class News(Base):
@@ -40,12 +40,12 @@ class News(Base):
     content = Column(Text)
     url = Column(Text)
     source = Column(String(255))
-    published_at = Column(DateTime)
-    created_at = Column(DateTime, default=func.now())
+    published_at = Column("publishedat", DateTime)
+    created_at = Column("createdat", DateTime, default=func.now())
 
 
 class NewsAnalysis(Base):
-    __tablename__ = "news_analyses"
+    __tablename__ = "news_analysis"
 
     news_id = Column(BigInteger, ForeignKey("news.id"), primary_key=True)
     summary = Column(Text)
@@ -56,11 +56,11 @@ class NewsAnalysis(Base):
 
 
 class NewsStockRelation(Base):
-    __tablename__ = "news_stock_relations"
+    __tablename__ = "news_stock_relation"
 
     news_id = Column(BigInteger, ForeignKey("news.id"), primary_key=True)
     stock_symbol = Column(String(20), ForeignKey("stocks.symbol"), primary_key=True)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column("created_at", DateTime, default=func.now())
 
 
 class AIConversation(Base):
@@ -70,5 +70,5 @@ class AIConversation(Base):
     user_id = Column(BigInteger, nullable=False)
     role = Column(String(10), nullable=False)  # 'user', 'assistant'
     message = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=func.now())
+    created_at = Column("createdat", DateTime, default=func.now())
 

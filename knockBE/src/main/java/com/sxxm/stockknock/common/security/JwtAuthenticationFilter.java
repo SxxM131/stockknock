@@ -29,53 +29,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @org.springframework.beans.factory.annotation.Value("${ADMIN_USER_ID:0}")
+    private long adminUserId;
+
+    @Autowired
+    private com.sxxm.stockknock.auth.repository.UserRepository users;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String path = request.getRequestURI();
-        
-        // Swagger 및 공개 API 경로는 필터를 건너뜀
-        if (path.startsWith("/swagger-ui") || 
-            path.startsWith("/v3/api-docs") || 
-            path.startsWith("/swagger-resources") ||
-            path.startsWith("/webjars") ||
-            path.startsWith("/configuration") ||
-            path.startsWith("/api/news/recent") || // 뉴스 조회는 공개 API
-            path.startsWith("/api/news/") && path.matches("/api/news/\\d+") || // 뉴스 상세 조회는 공개
-            path.startsWith("/api/youtube") || // 유튜버 브리핑 공개 API
-            path.startsWith("/api/auth") || // 인증 API는 공개
-            path.startsWith("/api/stocks") || // 주식 정보도 공개
-            path.equals("/favicon.ico")) {
-            System.out.println("JWT 필터 건너뜀: " + path);
-            chain.doFilter(request, response);
-            return;
-        }
-        
-        // /api/news/market-briefing과 /api/news/today-summary는 인증 필요 (필터 통과)
-        
-        System.out.println("JWT 필터 처리 중: " + path);
-        
-        final String requestTokenHeader = request.getHeader("Authorization");
-
-        String email = null;
-        String jwtToken = null;
-
-        if (requestTokenHeader != null && requestTokenHeader.startsWith("Bearer ")) {
-            jwtToken = requestTokenHeader.substring(7);
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            String token = header.substring(7);
             try {
-                email = jwtUtil.getEmailFromToken(jwtToken);
-            } catch (Exception e) {
-                logger.error("Unable to get JWT Token", e);
-            }
-        }
-
-        if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            if (jwtUtil.validateToken(jwtToken)) {
-                UsernamePasswordAuthenticationToken usernamePasswordAuthenticationToken =
-                        new UsernamePasswordAuthenticationToken(email, null, null);
-                usernamePasswordAuthenticationToken
-                        .setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(usernamePasswordAuthenticationToken);
+                Long id = jwtUtil.getUserIdFromToken(token);
+                String email = jwtUtil.getEmailFromToken(token);
+                if (id != null && id > 0 && users.findById(id)
+                        .filter(user -> user.getEmail().equals(email)).isPresent()) {
+                    String role = id == adminUserId ? "ROLE_ADMIN" : "ROLE_USER";
+                    var authentication = new UsernamePasswordAuthenticationToken(
+                            email, null,
+                            org.springframework.security.core.authority.AuthorityUtils.createAuthorityList(role));
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
+            } catch (io.jsonwebtoken.JwtException | IllegalArgumentException invalid) {
+                SecurityContextHolder.clearContext();
             }
         }
         chain.doFilter(request, response);

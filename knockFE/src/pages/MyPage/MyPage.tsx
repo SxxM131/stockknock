@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import type { AxiosError } from 'axios';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authAPI, type UserUpdateRequest } from '../../api/auth';
 import type { UserProfile } from '../../api/auth';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import './MyPage.css';
 
 // 타입 인라인 정의 (Vite 캐시 문제 해결)
@@ -22,40 +23,47 @@ const MyPage: React.FC = () => {
   const [success, setSuccess] = useState('');
 
   // 프로필 수정 폼 상태
-  const [username, setUsername] = useState('');
-  const [nickname, setNickname] = useState('');
+  const [editedUsername, setUsername] = useState<string>();
+  const [editedNickname, setNickname] = useState<string>();
 
   // 비밀번호 변경 폼 상태
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  const [newEmail, setNewEmail] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const emailMutation = useMutation({
+    mutationFn: async (data: FormData) => {
+      if (!codeSent) return authAPI.sendEmailVerificationCode(newEmail);
+      return authAPI.changeEmail(newEmail, String(data.get('code')), String(data.get('password')));
+    },
+    onSuccess: () => {
+      setError('');
+      if (!codeSent) {
+        setCodeSent(true);
+        setSuccess('인증 코드를 전송했습니다. 10분 안에 입력하세요.');
+        return;
+      }
+      logout();
+      navigate('/login', { replace: true });
+    },
+    onError: (err: AxiosError<{error?: string}>) => {
+      setSuccess('');
+      setError(err.response?.data.error || '이메일 변경 요청에 실패했습니다.');
+    },
+  });
+
   // 사용자 정보 조회
-  const { data: profile, isLoading, error: profileError } = useQuery<UserProfile>({
+  const { data: profile, isLoading } = useQuery<UserProfile>({
     queryKey: ['userProfile'],
     queryFn: () => authAPI.getProfile(),
     enabled: !!user && !!localStorage.getItem('token'),
     retry: false,
   });
 
-  // TanStack Query v5 — onError 콜백 대신 useEffect 로 에러 처리
-  useEffect(() => {
-    if (!profileError) return;
-    const err = profileError as any;
-    if (err.response?.status === 400 || err.response?.status === 401) {
-      console.warn('토큰이 유효하지 않습니다. 로그아웃 처리합니다.');
-      logout();
-      navigate('/login');
-    }
-  }, [profileError, logout, navigate]);
-
-  // 프로필 정보 초기화
-  useEffect(() => {
-    if (profile) {
-      setUsername(profile.username);
-      setNickname(profile.nickname || '');
-    }
-  }, [profile]);
+  const username = editedUsername ?? profile?.username ?? '';
+  const nickname = editedNickname ?? profile?.nickname ?? '';
 
   // 프로필 수정
   const updateProfileMutation = useMutation({
@@ -66,7 +74,7 @@ const MyPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['userProfile'] });
       setTimeout(() => setSuccess(''), 3000);
     },
-    onError: (err: any) => {
+    onError: (err: AxiosError<{error?: string}>) => {
       setError(err.response?.data?.error || '프로필 수정에 실패했습니다.');
       setSuccess('');
     },
@@ -83,7 +91,7 @@ const MyPage: React.FC = () => {
       setConfirmPassword('');
       setTimeout(() => setSuccess(''), 3000);
     },
-    onError: (err: any) => {
+    onError: (err: AxiosError<{error?: string}>) => {
       setError(err.response?.data?.error || '비밀번호 변경에 실패했습니다.');
       setSuccess('');
     },
@@ -101,13 +109,13 @@ const MyPage: React.FC = () => {
         navigate('/login');
       }, 2000);
     },
-    onError: (err: any) => {
+    onError: (err: AxiosError<{error?: string}>) => {
       setError(err.response?.data?.error || '아이디 변경에 실패했습니다.');
       setSuccess('');
     },
   });
 
-  const handleUpdateProfile = async (e: React.FormEvent) => {
+  const handleUpdateProfile = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -138,8 +146,8 @@ const MyPage: React.FC = () => {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError('비밀번호는 최소 6자 이상이어야 합니다.');
+    if (newPassword.length < 8) {
+      setError('비밀번호는 최소 8자 이상이어야 합니다.');
       return;
     }
 
@@ -283,6 +291,29 @@ const MyPage: React.FC = () => {
                 </div>
               </div>
 
+              <form className="form-card" onSubmit={event => {
+                event.preventDefault();
+                emailMutation.mutate(new FormData(event.currentTarget));
+              }}>
+                <h3 className="card-title">이메일 변경</h3>
+                <div className="form-group">
+                  <label htmlFor="newEmail">새 이메일</label>
+                  <input id="newEmail" type="email" value={newEmail} required
+                    readOnly={codeSent || emailMutation.isPending} onChange={e => setNewEmail(e.target.value)} />
+                  {codeSent && <>
+                    <label htmlFor="emailCode">인증 코드</label>
+                    <input id="emailCode" name="code" pattern="[0-9]{6}" required inputMode="numeric" />
+                    <label htmlFor="emailPassword">현재 비밀번호</label>
+                    <input id="emailPassword" type="password" name="password" required autoComplete="current-password" />
+                    <button type="button" disabled={emailMutation.isPending}
+                      onClick={() => { setCodeSent(false); setSuccess(''); }}>이메일 변경 또는 재전송</button>
+                  </>}
+                  <button className="btn-primary" type="submit" disabled={emailMutation.isPending}>
+                    {codeSent ? '변경 후 다시 로그인' : '인증 코드 전송'}
+                  </button>
+                </div>
+              </form>
+
               {/* 닉네임 수정 카드 */}
               <div className="form-card">
                 <h3 className="card-title">닉네임 수정</h3>
@@ -299,7 +330,7 @@ const MyPage: React.FC = () => {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          handleUpdateProfile(e as any);
+                          handleUpdateProfile(e);
                         }
                       }}
                     />
@@ -325,7 +356,7 @@ const MyPage: React.FC = () => {
                 <div className="info-grid">
                   <div className="info-row">
                     <span className="info-label">비밀번호 규칙</span>
-                    <span className="info-value">최소 6자 이상</span>
+                    <span className="info-value">최소 8자 이상</span>
                   </div>
                   <div className="info-row">
                     <span className="info-label">보안 권장사항</span>
@@ -358,7 +389,7 @@ const MyPage: React.FC = () => {
                       type="password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="새 비밀번호를 입력하세요 (최소 6자)"
+                      placeholder="새 비밀번호를 입력하세요 (최소 8자)"
                       disabled={changePasswordMutation.isPending}
                       required
                       minLength={6}

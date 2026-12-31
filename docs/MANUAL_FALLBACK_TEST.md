@@ -10,7 +10,7 @@
 ## 사전 준비
 
 1. `knockBE/.env`, `knockAI/.env`를 만든다. 없으면 `.env.example`을 복사한다.
-2. `OPENAI_API_KEY`가 없어도 된다. 더미 `sk-test-dummy`면 GPT 호출은 실패하지만, 로그에 `GPT 폴백 시도`가 나오면 경로 검증은 성공이다.
+2. `OPENAI_API_KEY`가 없어도 된다. 더미 값을 사용하면 GPT 호출은 실패하지만, 로그에 `GPT 폴백 시도`가 나오면 경로 검증은 성공이다.
 3. 실제 `SUCCESS` 저장까지 보려면 Spring(그리고 knockAI 정상 경로)의 `OPENAI_API_KEY`가 유효해야 한다.
 4. 로컬 compose는 Postgres + knockAI + knockBE를 올린다. `INTERNAL_TRIGGER_ENABLED`는 **검증할 때만** `true`.
 
@@ -107,7 +107,7 @@ FastAPI AI 호출 실패 uri=/api/ai/analyze-youtube cause=CONNECTION status=503
 
 ## 실기동 결과 (2026-09-11 00:45–00:51 KST)
 
-환경: Colima Docker, compose(postgres + knockai + knockbe), `OPENAI_API_KEY=sk-test-dummy`. 트리거 종료 후 HTTP 404 확인, `docker compose down`.
+환경: Colima Docker, compose(postgres + knockai + knockbe), `OPENAI_API_KEY` 테스트 설정. 트리거 종료 후 HTTP 404 확인, `docker compose down`.
 
 | 케이스 | 기대 cause | 실제 결과 | PASS/FAIL |
 |---|---|---|---|
@@ -131,7 +131,7 @@ knockai 정상 행의 SKIP은 FAIL이 아니다. 더미 키로 FastAPI 성공 �
 
 ## SUCCESS 경로 재검증
 
-**현재 상태 (2026-09-11):** `OPENAI_API_KEY=sk-test-dummy`라 `knockai 정상`은 SKIP. FastAPI가 5xx를 주고 GPT 폴백 진입만 확인했다.
+**현재 상태 (2026-09-11):** `OPENAI_API_KEY` 테스트 설정라 `knockai 정상`은 SKIP. FastAPI가 5xx를 주고 GPT 폴백 진입만 확인했다.
 
 **언제 실행:** 실제 `OPENAI_API_KEY`를 확보한 뒤, **다음 배포 전**에 한 번. 이 리포에는 이슈 템플릿/TODO.md가 없어 이 섹션이 추적 항목이다.
 

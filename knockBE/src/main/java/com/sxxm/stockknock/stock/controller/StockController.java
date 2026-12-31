@@ -14,7 +14,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/stocks")
-@CrossOrigin(origins = "http://localhost:3000")
 public class StockController {
 
     @Autowired
@@ -57,7 +56,9 @@ public class StockController {
     @PostMapping("/{symbol}/update-price")
     public ResponseEntity<String> updateStockPrice(@PathVariable String symbol) {
         try {
-            stockPriceService.updateStockPriceFromYahooFinance(symbol);
+            if (!stockPriceService.updateStockPriceFromYahooFinance(symbol)) {
+                return ResponseEntity.status(503).body("시세를 가져오지 못했습니다.");
+            }
             return ResponseEntity.ok("가격 업데이트 완료: " + symbol);
         } catch (Exception e) {
             return ResponseEntity.status(500).body("가격 업데이트 실패: " + e.getMessage());

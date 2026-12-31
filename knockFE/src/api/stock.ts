@@ -34,7 +34,7 @@ export const stockAPI = {
   },
 
   search: async (keyword: string): Promise<StockDto[]> => {
-    const response = await apiClient.get<StockDto[]>(`/stocks/search?keyword=${keyword}`);
+    const response = await apiClient.get<StockDto[]>(`/stocks/search?keyword=${encodeURIComponent(keyword)}`);
     return response.data;
   },
 

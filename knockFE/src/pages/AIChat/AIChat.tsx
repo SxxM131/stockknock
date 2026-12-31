@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { aiAPI } from '../../api/ai';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import { parseMarkdown } from '../../utils/markdownParser';
 import './AIChat.css';
 
@@ -46,7 +46,7 @@ const AIChat: React.FC = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, mutation.isPending]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (!question.trim() || !user?.userId) return;
 
@@ -69,7 +69,7 @@ const AIChat: React.FC = () => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (question.trim() && !mutation.isPending && user?.userId) {
-        handleSubmit(e as any);
+        handleSubmit(e);
       }
     }
   };

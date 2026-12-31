@@ -32,7 +32,7 @@ public interface StockPriceHistoryRepository extends JpaRepository<StockPriceHis
     @Query(value = """
         SELECT DISTINCT ON (sph.stock_symbol) 
                sph.stock_symbol as symbol, 
-               sph.price as price
+               sph.price as price, sph.timestamp
         FROM stock_price_history sph
         WHERE sph.stock_symbol IN :symbols
         ORDER BY sph.stock_symbol, sph.timestamp DESC

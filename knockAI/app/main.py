@@ -1,17 +1,17 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from app.api import stock, ai, news, market_briefing, youtube_analysis
-from app.database import engine, Base
+import os
+import secrets
 from app.exceptions import AIProviderError
 import logging
 
 logger = logging.getLogger(__name__)
 
-# 테이블 생성은 기동을 막지 않는다. DB가 없어도 /health 가 응답해야 Render 포트 스캔이 통과한다.
-try:
-    Base.metadata.create_all(bind=engine)
-except Exception:
-    logger.exception("DB 테이블 생성 실패 — 프로세스는 계속 기동한다")
+# Spring JPA owns the shared schema. Never create competing tables here.
+internal_token = os.getenv("INTERNAL_API_TOKEN", "")
+if len(internal_token) < 32:
+    raise RuntimeError("INTERNAL_API_TOKEN must contain at least 32 characters")
 
 app = FastAPI(
     title="StocKKnock AI Service",
@@ -29,6 +29,15 @@ async def ai_provider_error_handler(request: Request, exc: AIProviderError):
         status_code=exc.status_code,
         content={"detail": exc.public_message},
     )
+
+
+@app.middleware("http")
+async def require_internal_token(request: Request, call_next):
+    if request.url.path != "/health" and not secrets.compare_digest(
+        request.headers.get("X-Internal-Token", "").encode(), internal_token.encode()
+    ):
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+    return await call_next(request)
 
 
 # 라우터 등록

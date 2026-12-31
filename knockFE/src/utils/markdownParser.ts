@@ -6,7 +6,7 @@ export const parseMarkdown = (text: string): string => {
   if (!text) return '';
 
   // 줄 단위로 분리
-  const lines = text.split('\n');
+  const lines = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').split('\n');
   const processedLines: string[] = [];
   let inList = false;
   let listItems: string[] = [];
@@ -50,7 +50,7 @@ export const parseMarkdown = (text: string): string => {
     }
 
     // 리스트 항목 처리 (- 또는 *)
-    if (trimmed.match(/^[\-\*] /)) {
+    if (trimmed.match(/^[-*] /)) {
       if (!inList) {
         inList = true;
       }

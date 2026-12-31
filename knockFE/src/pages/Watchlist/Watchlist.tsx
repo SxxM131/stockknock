@@ -1,3 +1,4 @@
+import type { AxiosError } from 'axios';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { watchlistAPI } from '../../api/watchlist';
@@ -39,7 +40,7 @@ const Watchlist: React.FC = () => {
     '086790': '하나금융지주',
     '316140': '우리금융지주',
     '000270': '기아',
-    '003670': '포스코홀딩스',
+    '003670': '포스코퓨처엠',
   };
 
   // 종목명 가져오기 (DB에 없으면 매핑에서 찾기)
@@ -80,7 +81,7 @@ const Watchlist: React.FC = () => {
       { symbol: '005380', name: '현대자동차' },
       { symbol: '000270', name: '기아' },
       { symbol: '012330', name: '현대모비스' },
-      { symbol: '003670', name: '포스코홀딩스' },
+      { symbol: '003670', name: '포스코퓨처엠' },
     ],
   };
 
@@ -137,6 +138,7 @@ const Watchlist: React.FC = () => {
 
   const { data: watchlist, isLoading } = useQuery({
     queryKey: ['watchlist'],
+    refetchInterval: 60000,
     queryFn: () => watchlistAPI.getAll(),
   });
 
@@ -145,11 +147,11 @@ const Watchlist: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
     },
-    onError: (error: any) => {
+    onError: (error: AxiosError<{error?: string; message?: string}>) => {
       // 에러가 발생해도 로그아웃되지 않도록 에러만 표시
       const errorMessage = error.response?.data?.error || error.response?.data?.message || '종목 추가에 실패했습니다.';
       console.error('종목 추가 오류:', errorMessage);
-      // 필요시 사용자에게 알림 표시 가능
+      alert(errorMessage);
     },
   });
 

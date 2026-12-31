@@ -11,11 +11,17 @@ import org.springframework.stereotype.Component;
  * 자동 삭제: 매일 실행
  * - 일주일 이상 된 뉴스 자동 삭제 (DB 부하 방지)
  * 
- * NewsAPI 수집 스케줄러는 제거되었습니다.
- * 뉴스는 GPT-only 시장 브리핑으로 대체되었습니다.
  */
 @Component
 public class NewsCrawlerScheduler {
+    @Autowired
+    private org.springframework.web.reactive.function.client.WebClient fastApiClient;
+
+    @Scheduled(cron = "0 15 8,13,18 * * *", zone = "Asia/Seoul")
+    public void collectNews() {
+        fastApiClient.post().uri("/api/news/collect-general").retrieve()
+                .toBodilessEntity().block(java.time.Duration.ofSeconds(45));
+    }
 
     @Autowired
     private NewsService newsService;

@@ -26,7 +26,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/ai")
-@CrossOrigin(origins = "http://localhost:3000")
 public class AIController {
 
     private static final Logger log = LoggerFactory.getLogger(AIController.class);

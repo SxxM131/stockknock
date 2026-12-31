@@ -17,7 +17,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/alerts")
-@CrossOrigin(origins = "http://localhost:3000")
 public class PriceAlertController {
 
     @Autowired
@@ -36,16 +35,13 @@ public class PriceAlertController {
     public ResponseEntity<?> getAlerts(@RequestHeader("Authorization") String token) {
         try {
             if (token == null || token.length() < 7) {
-                System.err.println("Invalid token format: " + token);
                 return ResponseEntity.status(401).build();
             }
             Long userId = jwtUtil.getUserIdFromToken(token.substring(7));
             List<PriceAlert> alerts = priceAlertRepository.findByUserId(userId);
             return ResponseEntity.ok(alerts);
         } catch (Exception e) {
-            System.err.println("알림 조회 오류: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(500).body("Error: " + e.getMessage());
+            return ResponseEntity.status(500).body("요청을 처리하지 못했습니다.");
         }
     }
 
@@ -58,6 +54,11 @@ public class PriceAlertController {
             @RequestParam(required = false) BigDecimal percentageChange) {
         try {
             Long userId = jwtUtil.getUserIdFromToken(token.substring(7));
+            if (!List.of("TARGET", "STOP_LOSS", "PERCENT").contains(alertType)) {
+                return ResponseEntity.badRequest().build();
+            }
+            BigDecimal threshold = "PERCENT".equals(alertType) ? percentageChange : targetPrice;
+            if (threshold == null || threshold.signum() <= 0) return ResponseEntity.badRequest().build();
             var user = userService.getUserEntityById(userId);
             var stock = stockService.getStockEntityBySymbol(stockSymbol);
 
@@ -77,13 +78,13 @@ public class PriceAlertController {
     }
 
     @DeleteMapping("/{alertId}")
-    public ResponseEntity<Void> deleteAlert(@PathVariable Long alertId) {
-        try {
-            priceAlertRepository.deleteById(alertId);
-            return ResponseEntity.ok().build();
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().build();
-        }
+    public ResponseEntity<Void> deleteAlert(@PathVariable Long alertId,
+            @RequestHeader("Authorization") String token) {
+        Long userId = jwtUtil.getUserIdFromToken(token.substring(7));
+        var alert = priceAlertRepository.findById(alertId)
+                .filter(row -> userId.equals(row.getUser().getId()));
+        if (alert.isEmpty()) return ResponseEntity.notFound().build();
+        priceAlertRepository.delete(alert.get());
+        return ResponseEntity.noContent().build();
     }
 }
-

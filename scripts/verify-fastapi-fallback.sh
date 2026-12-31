@@ -9,7 +9,7 @@ if [[ -S "${HOME}/.colima/docker.sock" && -z "${DOCKER_HOST:-}" ]]; then
   export DOCKER_HOST="unix://${HOME}/.colima/docker.sock"
 fi
 
-COMPOSE=(docker compose)
+COMPOSE=(docker compose -p stockknockverifylocal -f docker-compose.yml -f docker-compose.verify.yml)
 BE_URL="${BE_URL:-http://localhost:8080}"
 AI_URL="${AI_URL:-http://localhost:8000}"
 LOG_DIR="${LOG_DIR:-$ROOT/scripts/.fallback-verify-logs}"
@@ -95,15 +95,7 @@ PY
 need docker
 need curl
 
-if [[ ! -f knockBE/.env ]]; then
-  red "knockBE/.env 가 없습니다. cp knockBE/.env.example knockBE/.env 후 값을 채우세요."
-  exit 1
-fi
-if [[ ! -f knockAI/.env ]]; then
-  red "knockAI/.env 가 없습니다. cp knockAI/.env.example knockAI/.env 후 값을 채우세요."
-  exit 1
-fi
-
+: "${ADMIN_JWT:?Set ADMIN_JWT from the local verification administrator login}"
 if [[ "${INTERNAL_TRIGGER_ENABLED:-}" != "true" ]]; then
   yellow "INTERNAL_TRIGGER_ENABLED=true 로 다시 실행하세요."
   yellow "예: INTERNAL_TRIGGER_ENABLED=true $0"
@@ -134,7 +126,7 @@ fi
 
 if [[ "$AI_UP" -eq 1 ]]; then
   yellow "== 2) 시나리오 A live: FastAPI 생존 시 시장 브리핑 =="
-  curl -sS -X POST "$BE_URL/api/internal/fallback-verify/market-briefing?forceRefresh=true" \
+  curl -sS -H "Authorization: Bearer $ADMIN_JWT" -X POST "$BE_URL/api/internal/fallback-verify/market-briefing?forceRefresh=true" \
     | tee "$LOG_DIR/briefing-live.json"
   echo
   sleep 2
@@ -174,7 +166,7 @@ yellow "== 3) knockai 정지 =="
 "${COMPOSE[@]}" stop knockai
 
 yellow "== 4) 시나리오 A down: FastAPI 다운 시 시장 브리핑 폴백 =="
-curl -sS -X POST "$BE_URL/api/internal/fallback-verify/market-briefing?forceRefresh=true" \
+curl -sS -H "Authorization: Bearer $ADMIN_JWT" -X POST "$BE_URL/api/internal/fallback-verify/market-briefing?forceRefresh=true" \
   | tee "$LOG_DIR/briefing-down.json"
 echo
 sleep 2
@@ -193,7 +185,7 @@ else
 fi
 
 yellow "== 5) 시나리오 B down: 유튜브 분석 폴백 =="
-curl -sS -X POST "$BE_URL/api/internal/fallback-verify/youtube" \
+curl -sS -H "Authorization: Bearer $ADMIN_JWT" -X POST "$BE_URL/api/internal/fallback-verify/youtube" \
   | tee "$LOG_DIR/youtube-down.json"
 echo
 sleep 2

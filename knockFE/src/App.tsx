@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useAuth } from './context/useAuth';
 import { AuthProvider } from './context/AuthContext';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
@@ -14,16 +15,11 @@ import { MyPage } from './pages/MyPage';
 const queryClient = new QueryClient();
 
 const PrivateRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // 개발 편의를 위해 임시로 주석처리
-  // const { isAuthenticated } = useAuth();
-  // return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
-  return <>{children}</>;
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? children : <Navigate to="/login" replace />;
 };
 
 function AppRoutes() {
-  // 개발 편의를 위해 임시로 주석처리
-  // const { isAuthenticated } = useAuth();
-  
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/dashboard" />} />

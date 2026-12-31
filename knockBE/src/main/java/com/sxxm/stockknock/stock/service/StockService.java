@@ -9,7 +9,6 @@ import com.sxxm.stockknock.stock.entity.StockPriceHistory;
 import com.sxxm.stockknock.stock.repository.StockRepository;
 import com.sxxm.stockknock.stock.repository.StockPriceHistoryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -78,7 +77,7 @@ public class StockService {
     }
 
     public List<StockDto> searchStocks(String keyword) {
-        List<Stock> stocks = stockRepository.findByNameContaining(keyword);
+        List<Stock> stocks = stockRepository.findByNameContainingIgnoreCaseOrSymbolContainingIgnoreCase(keyword.trim(), keyword.trim());
         return stocks.stream().map(this::convertToDto).collect(Collectors.toList());
     }
 
@@ -114,16 +113,7 @@ public class StockService {
                    .volume(price.getVolume())
                    .lastUpdated(price.getTimestamp()); // 업데이트 시점 추가
             
-            // 전일 종가 조회 (최신 가격 이력이 2개 이상이면 두 번째 것을 전일 종가로 사용)
-            List<StockPriceHistory> priceHistory = priceHistoryRepository.findByStockSymbolOrderByTimestampDesc(
-                stock.getSymbol(), 
-                PageRequest.of(0, 2)
-            );
-            if (priceHistory.size() >= 2) {
-                builder.previousClose(priceHistory.get(1).getPrice());
-            } else {
-                builder.previousClose(price.getPrice()); // 전일 데이터가 없으면 현재 가격으로 설정
-            }
+            builder.previousClose(price.getPreviousClose());
         } else {
             // DB에 가격 이력이 없으면 null로 반환 (빠른 응답을 위해 FastAPI 호출 제거)
             // 가격은 스케줄러가 주기적으로 업데이트하므로, 여기서는 즉시 반환
@@ -203,17 +193,7 @@ public class StockService {
 
     public Stock getStockEntityBySymbol(String symbol) {
         return stockRepository.findBySymbol(symbol)
-                .orElseGet(() -> {
-                    // Stock이 없으면 기본 정보로 생성
-                    System.out.println("Stock이 없어서 생성합니다: " + symbol);
-                    Stock newStock = Stock.builder()
-                            .symbol(symbol)
-                            .name(symbol) // 기본값으로 symbol 사용, 나중에 업데이트 가능
-                            .country("KR")
-                            .currency("KRW")
-                            .build();
-                    return stockRepository.save(newStock);
-                });
+                .orElseThrow(() -> new IllegalArgumentException("등록되지 않은 종목입니다."));
     }
 }
 

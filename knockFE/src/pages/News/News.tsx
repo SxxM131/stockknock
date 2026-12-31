@@ -65,6 +65,7 @@ const YoutubeBriefingCard: React.FC<{ item: YoutubeVideoDto }> = ({ item }) => {
 
 const News: React.FC = () => {
   const navigate = useNavigate();
+  const [filter, setFilter] = useState('');
   const [tab, setTab] = useState<NewsTab>('news');
   const [selectedChannelId, setSelectedChannelId] = useState<number | undefined>(undefined);
 
@@ -73,6 +74,11 @@ const News: React.FC = () => {
     queryFn: () => newsAPI.getRecent(7),
     enabled: tab === 'news',
   });
+
+  const keyword = filter.trim().toLowerCase();
+  const filtered = news?.filter(item =>
+    [item.title, item.content, ...(item.relatedStockSymbols ?? [])]
+      .some(value => value?.toLowerCase().includes(keyword)));
 
   const { data: channels } = useQuery({
     queryKey: ['youtubeChannels'],
@@ -113,14 +119,16 @@ const News: React.FC = () => {
 
       {tab === 'news' && (
         <>
+          <input type="search" aria-label="뉴스 검색" placeholder="종목명, 종목 코드 또는 키워드"
+            value={filter} onChange={event => setFilter(event.target.value)} />
           {isLoading && <div className="news-loading">로딩 중...</div>}
           {error && (
             <div className="news-error">뉴스를 불러오는 중 오류가 발생했습니다.</div>
           )}
           {!isLoading && !error && (
             <div className="news-list">
-              {news && news.length > 0 ? (
-                news.map((item) => (
+              {filtered && filtered.length > 0 ? (
+                filtered.map((item) => (
                   <div
                     key={item.id}
                     className="news-item"

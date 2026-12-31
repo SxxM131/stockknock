@@ -13,7 +13,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/youtube")
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:5173"})
 public class YoutubeController {
 
     private static final Logger log = LoggerFactory.getLogger(YoutubeController.class);

@@ -115,6 +115,9 @@ public class PortfolioService {
             // 새 종목 추가
             Stock stock = stockService.getStockEntityBySymbol(stockSymbol);
             
+            if (!"KRW".equals(stock.getCurrency())) {
+                throw new IllegalArgumentException("원화 종목만 합산할 수 있습니다.");
+            }
             // Stock의 name이 symbol과 같으면 종목명 업데이트 시도
             if (stock.getName() == null || stock.getName().equals(stockSymbol)) {
                 // 종목명 매핑 (한국 주식)
@@ -140,8 +143,9 @@ public class PortfolioService {
     }
 
     @Transactional
-    public PortfolioDto updatePortfolio(Long itemId, BigDecimal quantity, BigDecimal avgBuyPrice) {
+    public PortfolioDto updatePortfolio(Long userId, Long itemId, BigDecimal quantity, BigDecimal avgBuyPrice) {
         PortfolioItem item = portfolioItemRepository.findById(itemId)
+                .filter(entry -> userId.equals(entry.getPortfolio().getUser().getId()))
                 .orElseThrow(() -> new RuntimeException("포트폴리오 항목을 찾을 수 없습니다."));
 
         // Validation
@@ -157,16 +161,15 @@ public class PortfolioService {
         
         item = portfolioItemRepository.save(item);
         // 포트폴리오 변경 → 분석 무효화 (다음 조회 시 재분석)
-        Long userId = item.getPortfolio().getUser().getId();
         invalidateAnalysisCache(userId);
         return convertToDtoSingle(item);
     }
 
     @Transactional
-    public void deletePortfolio(Long itemId) {
+    public void deletePortfolio(Long userId, Long itemId) {
         PortfolioItem item = portfolioItemRepository.findById(itemId)
+                .filter(entry -> userId.equals(entry.getPortfolio().getUser().getId()))
                 .orElseThrow(() -> new RuntimeException("포트폴리오 항목을 찾을 수 없습니다."));
-        Long userId = item.getPortfolio().getUser().getId();
         portfolioItemRepository.deleteById(itemId);
         // 포트폴리오 변경 → 분석 무효화 (다음 조회 시 재분석)
         invalidateAnalysisCache(userId);
@@ -193,73 +196,28 @@ public class PortfolioService {
         }
         
         String symbol = item.getStock().getSymbol();
-        BigDecimal currentPrice = priceMap.getOrDefault(symbol, BigDecimal.ZERO);
-        
-        BigDecimal totalValue = currentPrice.multiply(item.getQuantity());
-        BigDecimal profitLoss = currentPrice.subtract(item.getAvgBuyPrice())
-                .multiply(item.getQuantity());
-        BigDecimal profitLossRate = BigDecimal.ZERO;
-        if (item.getAvgBuyPrice().compareTo(BigDecimal.ZERO) > 0) {
-            profitLossRate = currentPrice.subtract(item.getAvgBuyPrice())
-                    .divide(item.getAvgBuyPrice(), 4, RoundingMode.HALF_UP)
-                    .multiply(BigDecimal.valueOf(100));
-        }
-
+        BigDecimal currentPrice = priceMap.get(symbol);
         StockDto stockDto = stockService.convertToDto(item.getStock());
 
-        return PortfolioDto.builder()
+        var result = PortfolioDto.builder()
                 .id(item.getId())
                 .portfolioId(item.getPortfolio().getId())
                 .portfolioName(item.getPortfolio().getName())
                 .stock(stockDto)
                 .quantity(item.getQuantity())
-                .avgBuyPrice(item.getAvgBuyPrice())
-                .currentPrice(currentPrice)
-                .totalValue(totalValue)
-                .profitLoss(profitLoss)
-                .profitLossRate(profitLossRate)
+                .avgBuyPrice(item.getAvgBuyPrice());
+        if (currentPrice == null || currentPrice.signum() <= 0) return result.build();
+        BigDecimal change = currentPrice.subtract(item.getAvgBuyPrice());
+        return result.currentPrice(currentPrice)
+                .totalValue(currentPrice.multiply(item.getQuantity()))
+                .profitLoss(change.multiply(item.getQuantity()))
+                .profitLossRate(change.divide(item.getAvgBuyPrice(), 4, RoundingMode.HALF_UP)
+                        .multiply(BigDecimal.valueOf(100)))
                 .build();
     }
-    
-    /**
-     * PortfolioItem을 DTO로 변환 (단일 아이템용, 가격 직접 조회)
-     */
+
     private PortfolioDto convertToDtoSingle(PortfolioItem item) {
-        if (item.getStock() == null) {
-            System.err.println("PortfolioItem의 stock이 null입니다: " + item.getId());
-            throw new RuntimeException("Stock 정보가 없습니다.");
-        }
-        
-        String symbol = item.getStock().getSymbol();
-        BigDecimal currentPrice = stockService.getCurrentPrice(symbol);
-        if (currentPrice == null) {
-            currentPrice = BigDecimal.ZERO;
-        }
-        
-        BigDecimal totalValue = currentPrice.multiply(item.getQuantity());
-        BigDecimal profitLoss = currentPrice.subtract(item.getAvgBuyPrice())
-                .multiply(item.getQuantity());
-        BigDecimal profitLossRate = BigDecimal.ZERO;
-        if (item.getAvgBuyPrice().compareTo(BigDecimal.ZERO) > 0) {
-            profitLossRate = currentPrice.subtract(item.getAvgBuyPrice())
-                    .divide(item.getAvgBuyPrice(), 4, RoundingMode.HALF_UP)
-                    .multiply(BigDecimal.valueOf(100));
-        }
-
-        StockDto stockDto = stockService.convertToDto(item.getStock());
-
-        return PortfolioDto.builder()
-                .id(item.getId())
-                .portfolioId(item.getPortfolio().getId())
-                .portfolioName(item.getPortfolio().getName())
-                .stock(stockDto)
-                .quantity(item.getQuantity())
-                .avgBuyPrice(item.getAvgBuyPrice())
-                .currentPrice(currentPrice)
-                .totalValue(totalValue)
-                .profitLoss(profitLoss)
-                .profitLossRate(profitLossRate)
-                .build();
+        return convertToDto(item, stockService.getCurrentPricesBatch(List.of(item.getStock().getSymbol())));
     }
 
     /**

@@ -18,6 +18,7 @@ const Alerts: React.FC = () => {
 
   const { data: alerts, isLoading } = useQuery({
     queryKey: ['alerts'],
+    refetchInterval: 60000,
     queryFn: () => alertsAPI.getAll(),
   });
 
@@ -56,7 +57,7 @@ const Alerts: React.FC = () => {
     setSearchKeyword('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (!selectedStock) return;
 
@@ -124,7 +125,7 @@ const Alerts: React.FC = () => {
                       {alert.percentChange}%
                     </span>
                   ) : (
-                    <span className="alert-value">{formatPrice(alert.targetPrice || 0)}원</span>
+                    <span className="alert-value">{formatPrice(alert.targetPrice || 0)}{alert.stock.currency === 'USD' ? ' USD' : '원'}</span>
                   )}
                 </div>
                 <div className="alert-status">
@@ -217,7 +218,7 @@ const Alerts: React.FC = () => {
                     <label>알림 유형</label>
                     <select
                       value={alertType}
-                      onChange={(e) => setAlertType(e.target.value as any)}
+                      onChange={(e) => setAlertType(e.target.value as typeof alertType)}
                       className="form-select"
                     >
                       <option value="TARGET">목표가</option>
@@ -239,7 +240,7 @@ const Alerts: React.FC = () => {
                     </div>
                   ) : (
                     <div className="form-section">
-                      <label>{alertType === 'TARGET' ? '목표가' : '손절가'} (원)</label>
+                      <label>{alertType === 'TARGET' ? '목표가' : '손절가'} ({selectedStock.currency === 'USD' ? 'USD' : '원'})</label>
                       <input
                         type="number"
                         step="0.01"

@@ -1,3 +1,5 @@
+> 통합 배포 및 실행 순서는 [루트 README](../README.md)를 따르세요. Spring이 먼저 DB 테이블을 만들며 /health 이외의 요청은 X-Internal-Token 헤더가 필요합니다. 아래는 기존 개발 기록입니다.
+
 # StocKKnock AI Service (FastAPI)
 
 StocKKnock의 AI 및 데이터 처리 서비스를 담당하는 FastAPI 애플리케이션입니다.

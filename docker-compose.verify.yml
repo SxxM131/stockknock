@@ -1,0 +1,11 @@
+# Local fallback verification only. Never use with the production database.
+services:
+  knockbe:
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      INTERNAL_TRIGGER_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+  knockai:
+    ports:
+      - "127.0.0.1:8000:8000"

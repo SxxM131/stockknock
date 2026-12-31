@@ -37,6 +37,9 @@ class MarketBriefingServiceFallbackTest {
     @Mock
     private GPTClientService gptClientService;
 
+    @Mock
+    private com.sxxm.stockknock.news.repository.NewsRepository news;
+
     @InjectMocks
     private MarketBriefingService marketBriefingService;
 

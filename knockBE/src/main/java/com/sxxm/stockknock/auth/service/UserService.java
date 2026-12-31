@@ -40,6 +40,12 @@ public class UserService {
             throw new RuntimeException("이메일을 입력해주세요.");
         }
         
+        if (request.getPassword() == null || request.getPassword().length() < 8) {
+            throw new RuntimeException("비밀번호는 8자 이상 입력하세요.");
+        }
+        if (!request.getEmail().matches("[^@\\s]+@[^@\\s]+")) {
+            throw new RuntimeException("이메일 형식을 확인하세요.");
+        }
         if (userRepository.existsByUsername(request.getUsername())) {
             throw new RuntimeException("이미 사용 중인 아이디입니다.");
         }
@@ -132,6 +138,7 @@ public class UserService {
     /**
      * 이메일 변경 (인증 코드 확인 및 비밀번호 확인 후)
      */
+    @org.springframework.transaction.annotation.Transactional
     public void changeEmail(Long userId, String newEmail, String verificationCode, String password) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
@@ -163,16 +170,10 @@ public class UserService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
         
-        // 아이디 변경
-        if (request.getUsername() != null && !request.getUsername().trim().isEmpty()) {
-            String newUsername = request.getUsername().trim();
-            // 현재 아이디와 다르고, 이미 사용 중인 아이디인지 확인
-            if (!user.getUsername().equals(newUsername) && userRepository.existsByUsername(newUsername)) {
-                throw new RuntimeException("이미 사용 중인 아이디입니다.");
-            }
-            user.setUsername(newUsername);
+        if (request.getUsername() != null && !user.getUsername().equals(request.getUsername())) {
+            throw new IllegalArgumentException("아이디 변경은 현재 비밀번호를 확인해야 합니다.");
         }
-        
+
         // 닉네임 변경
         if (request.getNickname() != null) {
             user.setNickname(request.getNickname().trim());
@@ -199,8 +200,8 @@ public class UserService {
             throw new RuntimeException("새 비밀번호를 입력해주세요.");
         }
         
-        if (request.getNewPassword().length() < 6) {
-            throw new RuntimeException("비밀번호는 최소 6자 이상이어야 합니다.");
+        if (request.getNewPassword().length() < 8) {
+            throw new RuntimeException("비밀번호는 최소 8자 이상이어야 합니다.");
         }
         
         // 비밀번호 변경

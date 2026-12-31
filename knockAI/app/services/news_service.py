@@ -1,3 +1,4 @@
+from typing import Optional
 import asyncio
 import httpx
 from datetime import datetime, timedelta
@@ -23,49 +24,36 @@ class NewsService:
         if not self.news_api_key:
             return
 
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                url = (
-                    f"https://newsapi.org/v2/everything"
-                    f"?q={query}&language=ko&sortBy=publishedAt&apiKey={self.news_api_key}"
-                )
-                response = await client.get(url)
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(
+                "https://newsapi.org/v2/everything",
+                params={"q": query, "language": "ko", "sortBy": "publishedAt"},
+                headers={"X-Api-Key": self.news_api_key},
+            )
+            response.raise_for_status()
+            articles = response.json().get("articles", [])
 
-                if response.status_code == 200:
-                    data = response.json()
-                    articles = data.get("articles", [])
-
-                    for article in articles:
-                        title = article.get("title")
-                        content = article.get("content", "")
-                        source = article.get("source", {}).get("name", "")
-                        article_url = article.get("url", "")
-                        published_at_str = article.get("publishedAt", "")
-
-                        # 중복 체크
-                        existing = self.db.execute(
-                            select(News).where(
-                                News.title.contains(title[:50]) if title else False
-                            )
-                        ).scalar_one_or_none()
-
-                        if not existing and title:
-                            published_at = self._parse_datetime(published_at_str)
-                            
-                            news = News(
-                                title=title,
-                                content=content if content else "",
-                                source=source,
-                                url=article_url,
-                                published_at=published_at
-                            )
-                            
-                            self.db.add(news)
-                            self.db.commit()
-
-        except Exception as e:
-            print(f"NewsAPI 수집 오류: {e}")
-            self.db.rollback()
+        stocks = self.db.execute(select(Stock)).scalars().all()
+        for article in articles:
+            title = article.get("title")
+            url = article.get("url") or ""
+            if not title or not url.startswith(("https://", "http://")):
+                continue
+            if self.db.execute(select(News.id).where(News.url == url).limit(1)).first():
+                continue
+            published_at = self._parse_datetime(article.get("publishedAt") or "")
+            if not published_at or published_at < datetime.now() - timedelta(days=7):
+                continue
+            news = News(title=title, content=article.get("content") or article.get("description") or "",
+                        source=(article.get("source") or {}).get("name"), url=url, published_at=published_at)
+            self.db.add(news)
+            self.db.flush()
+            text = (title + " " + news.content).casefold()
+            for stock in stocks:
+                if stock.name.casefold() in text or re.search(r"(?<![a-z0-9])" + re.escape(
+                        stock.symbol.casefold()) + r"(?![a-z0-9])", text):
+                    self.db.add(NewsStockRelation(news_id=news.id, stock_symbol=stock.symbol))
+        self.db.commit()
 
     async def collect_news_for_stock(self, stock_symbol: str):
         """주식 심볼별 뉴스 수집"""
@@ -107,10 +95,7 @@ class NewsService:
 
         # AI 분석 수행
         news_content = f"{news.title}\n\n{news.content or ''}"
-        try:
-            analysis_result = self.ai_service.analyze_news(news_content)
-        except Exception:
-            analysis_result = "뉴스 분석에 실패했습니다."
+        analysis_result = self.ai_service.analyze_news(news_content)
 
         # 분석 결과 파싱
         summary = analysis_result[:200] + "..." if len(analysis_result) > 200 else analysis_result
@@ -160,26 +145,8 @@ class NewsService:
         
         return max(1, min(10, score))
 
-    def _parse_datetime(self, date_str: str) -> datetime:
-        """날짜 문자열 파싱"""
+    def _parse_datetime(self, date_str: str) -> Optional[datetime]:
         try:
-            # ISO 8601 형식 파싱
-            return datetime.fromisoformat(date_str.replace("Z", "+00:00"))
-        except:
-            return datetime.now()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+            return datetime.fromisoformat(date_str.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+        except ValueError:
+            return None

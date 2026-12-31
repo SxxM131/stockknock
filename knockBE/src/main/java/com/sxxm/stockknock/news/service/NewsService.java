@@ -42,19 +42,6 @@ public class NewsService {
         List<News> newsList = newsRepository.findByPublishedAtBetweenOrderByPublishedAtDesc(startDate, endDate);
         System.out.println("[뉴스 조회] 데이터베이스에서 조회된 뉴스 개수: " + newsList.size());
         
-        // 뉴스가 없는 경우 30일로 확장 조회 (사용자 경험 개선)
-        if (newsList.isEmpty()) {
-            System.out.println("[뉴스 조회] 최근 " + days + "일 내 뉴스가 없어서 30일로 확장 조회 시도");
-            LocalDateTime extendedStartDate = endDate.minusDays(30);
-            newsList = newsRepository.findByPublishedAtBetweenOrderByPublishedAtDesc(extendedStartDate, endDate);
-            System.out.println("[뉴스 조회] 30일 확장 조회 결과: " + newsList.size() + "개");
-            
-            // 여전히 뉴스가 없으면 경고 로그만 출력 (프론트엔드는 빈 배열 반환)
-            if (newsList.isEmpty()) {
-                System.out.println("[뉴스 조회] 경고: 데이터베이스에 뉴스 데이터가 없습니다.");
-            }
-        }
-        
         return newsList.stream().map(this::convertToDto).collect(Collectors.toList());
     }
 
@@ -64,8 +51,6 @@ public class NewsService {
         return convertToDto(news);
     }
 
-    @Autowired
-    private com.sxxm.stockknock.news.repository.NewsAnalysisRepository newsAnalysisRepository;
 
     public NewsAnalysisDto analyzeNews(Long newsId) {
         News news = newsRepository.findById(newsId)
@@ -82,43 +67,14 @@ public class NewsService {
                     .build();
         }
 
-        // FastAPI에서 AI 분석 수행
-        try {
-            Map<String, Object> analysisResult = fastApiService.analyzeNews(news.getId()).block();
-            
-            if (analysisResult != null && !analysisResult.isEmpty()) {
-                // FastAPI에서 분석 결과를 받아서 저장
-                // @MapsId를 사용하지만 newsId를 명시적으로 설정하여 안전하게 처리
-                NewsAnalysis analysis = new NewsAnalysis();
-                analysis.setNewsId(news.getId()); // newsId를 명시적으로 설정
-                analysis.setNews(news); // @MapsId를 위한 news 객체 설정
-                analysis.setSummary((String) analysisResult.getOrDefault("summary", ""));
-                analysis.setAiComment((String) analysisResult.getOrDefault("ai_comment", ""));
-                analysis.setSentiment((String) analysisResult.getOrDefault("sentiment", "neutral"));
-                analysis.setImpactScore(((Number) analysisResult.getOrDefault("impact_score", 5)).intValue());
-                analysis.setAnalyzedAt(LocalDateTime.now());
-
-                analysis = newsAnalysisRepository.save(analysis);
-                news.setAnalysis(analysis);
-                newsRepository.save(news);
-
-                return NewsAnalysisDto.builder()
-                        .summary(analysis.getSummary())
-                        .impactAnalysis(analysis.getAiComment())
-                        .sentiment(analysis.getSentiment())
-                        .impactScore(analysis.getImpactScore())
-                        .build();
-            }
-        } catch (Exception e) {
-            System.err.println("FastAPI 뉴스 분석 실패: " + e.getMessage());
-        }
-        
-        // FastAPI 실패 시 기본값 반환
+        // FastAPI owns the analysis insert in the shared database.
+        Map<String, Object> result = fastApiService.analyzeNews(newsId).block();
+        if (result == null || result.isEmpty()) throw new IllegalStateException("뉴스 분석 실패");
         return NewsAnalysisDto.builder()
-                .summary("분석 중 오류가 발생했습니다.")
-                .impactAnalysis("")
-                .sentiment("neutral")
-                .impactScore(5)
+                .summary((String) result.get("summary"))
+                .impactAnalysis((String) result.get("ai_comment"))
+                .sentiment((String) result.get("sentiment"))
+                .impactScore(((Number) result.get("impact_score")).intValue())
                 .build();
     }
 
@@ -181,6 +137,7 @@ public class NewsService {
      * @param days 삭제할 뉴스의 최소 보관 기간 (일)
      * @return 삭제된 뉴스 개수
      */
+    @org.springframework.transaction.annotation.Transactional
     public int deleteNewsOlderThan(int days) {
         LocalDateTime cutoffDate = LocalDateTime.now().minusDays(days);
         

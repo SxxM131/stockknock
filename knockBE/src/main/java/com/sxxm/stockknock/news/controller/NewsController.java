@@ -18,7 +18,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/news")
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:5173"})
 public class NewsController {
 
     private static final Logger log = LoggerFactory.getLogger(NewsController.class);

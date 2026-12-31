@@ -1,19 +1,29 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { portfolioAPI, type PortfolioDto, type PortfolioAnalysisDto } from '../../api/portfolio';
+import { hasPrices, portfolioAPI, type PortfolioDto, type PortfolioAnalysisDto } from '../../api/portfolio';
 import { parseMarkdown } from '../../utils/markdownParser';
 import './PortfolioProfitAnalysis.css';
 
 const PortfolioProfitAnalysis: React.FC = () => {
   const { data: portfolio, isLoading } = useQuery<PortfolioDto[]>({
     queryKey: ['portfolio'],
+    refetchInterval: 60000,
     queryFn: () => portfolioAPI.getAll(),
   });
 
   const { data: analysis, isLoading: analysisLoading } = useQuery<PortfolioAnalysisDto>({
     queryKey: ['portfolioAnalysis'],
+    enabled: hasPrices(portfolio),
     queryFn: () => portfolioAPI.getAnalysis(),
   });
+
+  if (isLoading) return <p>로딩 중...</p>;
+  if (!hasPrices(portfolio)) {
+    return <div className="portfolio-analysis-page">
+      <a href="/portfolio">포트폴리오로 돌아가기</a>
+      <p>보유 종목과 시세가 모두 준비되면 분석할 수 있습니다.</p>
+    </div>;
+  }
 
   const totalProfitLoss = portfolio?.reduce((sum, item) => sum + item.profitLoss, 0) || 0;
   const totalProfitLossRate = analysis?.totalProfitLossRate || 0;
@@ -35,7 +45,7 @@ const PortfolioProfitAnalysis: React.FC = () => {
   return (
     <div className="portfolio-analysis-page">
       <div className="analysis-header">
-        <h1>오늘 손익 분석</h1>
+        <h1>보유 손익 분석</h1>
         <div className={`profit-display ${isProfit ? 'profit' : 'loss'}`}>
           {isProfit ? '+' : ''}{totalProfitLoss.toLocaleString()}원
           <span className="profit-rate">

@@ -12,11 +12,9 @@ import java.util.Map;
 
 /**
  * 유튜브 채널 화이트리스트 관리 API.
- * TODO: 관리자 권한 체크 추가 예정 (현재는 인증된 사용자만 접근 가능).
  */
 @RestController
 @RequestMapping("/api/admin/youtube")
-@CrossOrigin(origins = {"http://localhost:3000", "http://localhost:5173"})
 public class YoutubeAdminController {
 
     private static final Logger log = LoggerFactory.getLogger(YoutubeAdminController.class);

@@ -33,10 +33,9 @@ public class NotificationService {
      * 가격 알림 발송
      */
     public void sendPriceAlert(User user, String message, Stock stock) {
-        System.out.println("알림 발송: " + user.getEmail() + " - " + message);
         
         // 이메일 알림
-        if (emailEnabled && mailSender != null && fromEmail != null && !fromEmail.isEmpty()) {
+        if (emailEnabled) {
             sendEmail(user.getEmail(), "주식 가격 알림", message);
         }
 
@@ -48,9 +47,8 @@ public class NotificationService {
      * 이메일 발송
      */
     public void sendEmail(String to, String subject, String text) {
-        if (mailSender == null) {
-            System.out.println("이메일 서비스가 설정되지 않았습니다.");
-            return;
+        if (mailSender == null || fromEmail == null || fromEmail.isBlank()) {
+            throw new IllegalStateException("이메일 서비스가 설정되지 않았습니다.");
         }
         try {
             SimpleMailMessage message = new SimpleMailMessage();
@@ -59,9 +57,8 @@ public class NotificationService {
             message.setSubject(subject);
             message.setText(text);
             mailSender.send(message);
-            System.out.println("이메일 발송 완료: " + to);
         } catch (Exception e) {
-            System.err.println("이메일 발송 실패: " + e.getMessage());
+            throw new IllegalStateException("이메일 전송에 실패했습니다.");
         }
     }
 }

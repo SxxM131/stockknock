@@ -39,6 +39,9 @@ public class StockPriceHistory {
     @Column(precision = 18, scale = 4)
     private BigDecimal open;
 
+    @Column(name = "previous_close", precision = 18, scale = 4)
+    private BigDecimal previousClose;
+
     @Column(precision = 18, scale = 4)
     private BigDecimal high;
 

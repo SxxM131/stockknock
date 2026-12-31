@@ -19,10 +19,9 @@ import java.util.Map;
 /**
  * FastAPI 장애 시 GPT 폴백 수동 검증용.
  * app.internal-trigger.enabled=true 일 때만 빈이 등록된다.
- * TODO: /api/internal/** 는 운영 프록시(nginx/ALB 등)에서 외부 접근을 차단해야 함.
- * 현재는 app.internal-trigger.enabled=false(prod 고정)로만 방어되고 있어,
- * 플래그가 실수로 true가 되는 경우 permitAll 상태로 노출됨.
+ * 관리자 인증이 필요하며 운영 프로필에서는 등록하지 않는다.
  */
+@org.springframework.context.annotation.Profile("!prod & !supabase")
 @RestController
 @RequestMapping("/api/internal/fallback-verify")
 @ConditionalOnProperty(name = "app.internal-trigger.enabled", havingValue = "true")

@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
-import java.util.Random;
+import java.security.SecureRandom;
 
 @Service
 public class EmailVerificationService {
@@ -32,6 +32,7 @@ public class EmailVerificationService {
     /**
      * 인증 코드 생성 및 이메일 전송
      */
+    @org.springframework.transaction.annotation.Transactional
     public void sendVerificationCode(String email) {
         // 6자리 랜덤 코드 생성
         String code = generateVerificationCode();
@@ -100,7 +101,7 @@ public class EmailVerificationService {
      * 6자리 랜덤 인증 코드 생성
      */
     private String generateVerificationCode() {
-        Random random = new Random();
+        SecureRandom random = new SecureRandom();
         int code = 100000 + random.nextInt(900000); // 100000 ~ 999999
         return String.valueOf(code);
     }
@@ -109,6 +110,7 @@ public class EmailVerificationService {
      * 만료된 인증 코드 정리 (매일 자정 실행)
      */
     @Scheduled(cron = "0 0 0 * * ?")
+    @org.springframework.transaction.annotation.Transactional
     public void cleanupExpiredCodes() {
         emailVerificationRepository.deleteByExpiresAtBefore(LocalDateTime.now());
     }

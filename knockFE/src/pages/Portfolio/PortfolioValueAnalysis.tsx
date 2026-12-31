@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { portfolioAPI } from '../../api/portfolio';
+import { hasPrices, portfolioAPI } from '../../api/portfolio';
 import { parseMarkdown } from '../../utils/markdownParser';
 import './PortfolioValueAnalysis.css';
 
@@ -10,13 +10,23 @@ const PortfolioValueAnalysis: React.FC = () => {
 
   const { data: portfolio, isLoading } = useQuery({
     queryKey: ['portfolio'],
+    refetchInterval: 60000,
     queryFn: () => portfolioAPI.getAll(),
   });
 
   const { data: analysis, isLoading: analysisLoading } = useQuery({
     queryKey: ['portfolioAnalysis'],
+    enabled: hasPrices(portfolio),
     queryFn: () => portfolioAPI.getAnalysis(),
   });
+
+  if (isLoading) return <p>로딩 중...</p>;
+  if (!hasPrices(portfolio)) {
+    return <div className="portfolio-analysis-page">
+      <a href="/portfolio">포트폴리오로 돌아가기</a>
+      <p>보유 종목과 시세가 모두 준비되면 분석할 수 있습니다.</p>
+    </div>;
+  }
 
   const totalValue = portfolio?.reduce((sum, item) => sum + item.totalValue, 0) || 0;
 

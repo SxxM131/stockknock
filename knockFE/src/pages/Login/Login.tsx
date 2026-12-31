@@ -1,6 +1,7 @@
+import { isAxiosError } from 'axios';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/useAuth';
 import './Login.css';
 
 const Login: React.FC = () => {
@@ -39,8 +40,8 @@ const Login: React.FC = () => {
         await login(username, password);
       }
       navigate('/dashboard');
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || (isRegister ? '회원가입에 실패했습니다.' : '로그인에 실패했습니다.'));
+    } catch (err) {
+      setError((isAxiosError(err) && err.response?.data?.message) || (isRegister ? '회원가입에 실패했습니다.' : '로그인에 실패했습니다.'));
     }
   };
 
@@ -87,6 +88,7 @@ const Login: React.FC = () => {
             <label>비밀번호</label>
             <input
               type="password"
+              minLength={isRegister ? 8 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required

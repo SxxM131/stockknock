@@ -25,6 +25,9 @@ public class FastApiClientConfig {
     @Value("${fastapi.base-url:http://localhost:8000}")
     private String fastApiBaseUrl;
 
+    @Value("${INTERNAL_API_TOKEN:}")
+    private String internalToken;
+
     @Bean
     public WebClient fastApiClient() {
         HttpClient httpClient = HttpClient.create()
@@ -37,6 +40,7 @@ public class FastApiClientConfig {
 
         return WebClient.builder()
                 .baseUrl(fastApiBaseUrl)
+                .defaultHeader("X-Internal-Token", internalToken)
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
                 .exchangeStrategies(strategies)
                 .build();

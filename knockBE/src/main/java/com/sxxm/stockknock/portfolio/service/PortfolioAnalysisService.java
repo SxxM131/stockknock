@@ -110,6 +110,10 @@ public class PortfolioAnalysisService {
                 .distinct()
                 .collect(Collectors.toList());
         Map<String, BigDecimal> priceMap = stockService.getCurrentPricesBatch(symbols);
+        if (symbols.isEmpty() || symbols.stream().anyMatch(symbol ->
+                priceMap.getOrDefault(symbol, BigDecimal.ZERO).signum() <= 0)) {
+            throw new IllegalStateException("시세 수집 대기 중");
+        }
 
         // 포트폴리오 요약 생성
         StringBuilder summary = new StringBuilder();
@@ -200,6 +204,10 @@ public class PortfolioAnalysisService {
                 .distinct()
                 .collect(Collectors.toList());
         Map<String, BigDecimal> priceMap = stockService.getCurrentPricesBatch(symbols);
+        if (symbols.isEmpty() || symbols.stream().anyMatch(symbol ->
+                priceMap.getOrDefault(symbol, BigDecimal.ZERO).signum() <= 0)) {
+            throw new IllegalStateException("시세 수집 대기 중");
+        }
 
         BigDecimal totalValue = BigDecimal.ZERO;
         BigDecimal totalCost = BigDecimal.ZERO;

@@ -20,7 +20,6 @@ import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/watchlist")
-@CrossOrigin(origins = "http://localhost:3000")
 public class WatchlistController {
 
     @Autowired
@@ -33,19 +32,12 @@ public class WatchlistController {
     private StockService stockService;
 
     @Autowired
-    private StockRepository stockRepository;
-
-    @Autowired
     private JwtUtil jwtUtil;
-
-    @Autowired
-    private com.sxxm.stockknock.stock.service.StockPriceService stockPriceService;
 
     @GetMapping
     public ResponseEntity<?> getWatchlist(@RequestHeader("Authorization") String token) {
         try {
             if (token == null || token.length() < 7) {
-                System.err.println("Invalid token format: " + token);
                 return ResponseEntity.status(401).build();
             }
             Long userId = jwtUtil.getUserIdFromToken(token.substring(7));
@@ -53,27 +45,10 @@ public class WatchlistController {
             List<StockDto> stocks = watchlists.stream()
                     .map(w -> stockService.convertToDto(w.getStock()))
                     .collect(Collectors.toList());
-            
-            // 백그라운드에서 가격이 없는 종목들의 가격 업데이트 (비동기)
-            new Thread(() -> {
-                for (StockDto stock : stocks) {
-                    if (stock.getCurrentPrice() == null || stock.getCurrentPrice().compareTo(java.math.BigDecimal.ZERO) == 0) {
-                        try {
-                            System.out.println("백그라운드 가격 업데이트 시작: " + stock.getSymbol());
-                            stockPriceService.updateStockPriceFromYahooFinance(stock.getSymbol());
-                            Thread.sleep(500); // API 제한 방지
-                        } catch (Exception e) {
-                            System.err.println("백그라운드 가격 업데이트 실패: " + stock.getSymbol() + " - " + e.getMessage());
-                        }
-                    }
-                }
-            }).start();
-            
+
             return ResponseEntity.ok(stocks);
         } catch (Exception e) {
-            System.err.println("관심 종목 조회 오류: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(500).body("Error: " + e.getMessage());
+            return ResponseEntity.status(500).body("요청을 처리하지 못했습니다.");
         }
     }
 
@@ -84,20 +59,10 @@ public class WatchlistController {
         try {
             Long userId = jwtUtil.getUserIdFromToken(token.substring(7));
             var user = userService.getUserEntityById(userId);
-            
-            // 종목이 DB에 없으면 기본 정보로 생성
-            Stock stock = stockRepository.findBySymbol(stockSymbol).orElseGet(() -> {
-                // 기본 종목 정보로 생성 (이름은 심볼로 임시 설정, 나중에 업데이트 가능)
-                Stock newStock = Stock.builder()
-                        .symbol(stockSymbol)
-                        .name(stockSymbol) // 임시 이름, 나중에 업데이트 가능
-                        .country("KR") // 기본값
-                        .currency("KRW") // 기본값
-                        .build();
-                return stockRepository.save(newStock);
-            });
 
-            com.sxxm.stockknock.watchlist.entity.WatchlistId id = 
+            Stock stock = stockService.getStockEntityBySymbol(stockSymbol);
+
+            com.sxxm.stockknock.watchlist.entity.WatchlistId id =
                     new com.sxxm.stockknock.watchlist.entity.WatchlistId(userId, stock.getSymbol());
             if (!watchlistRepository.existsById(id)) {
                 Watchlist watchlist = Watchlist.builder()
@@ -110,7 +75,6 @@ public class WatchlistController {
             }
             return ResponseEntity.ok().build();
         } catch (Exception e) {
-            e.printStackTrace(); // 디버깅을 위해 스택 트레이스 출력
             return ResponseEntity.badRequest().build();
         }
     }
@@ -121,7 +85,7 @@ public class WatchlistController {
             @PathVariable String stockSymbol) {
         try {
             Long userId = jwtUtil.getUserIdFromToken(token.substring(7));
-            com.sxxm.stockknock.watchlist.entity.WatchlistId id = 
+            com.sxxm.stockknock.watchlist.entity.WatchlistId id =
                     new com.sxxm.stockknock.watchlist.entity.WatchlistId(userId, stockSymbol);
             watchlistRepository.deleteById(id);
             return ResponseEntity.ok().build();

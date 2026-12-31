@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { portfolioAPI, type PortfolioDto, type PortfolioAnalysisDto } from '../../api/portfolio';
+import { hasPrices, portfolioAPI, type PortfolioDto, type PortfolioAnalysisDto } from '../../api/portfolio';
+import { stockAPI } from '../../api/stock';
 import { alertsAPI, type PriceAlert } from '../../api/alerts';
 import { parseMarkdown } from '../../utils/markdownParser';
 import PortfolioHeroCard from '../../components/PortfolioHeroCard';
@@ -11,19 +12,12 @@ type StockOption = {
   name: string;
 };
 
-const STOCK_OPTIONS: StockOption[] = [
-  { symbol: '005930', name: '삼성전자' },
-  { symbol: '000660', name: 'SK하이닉스' },
-  { symbol: '035420', name: 'NAVER' },
-  { symbol: '035720', name: '카카오' },
-  { symbol: '005380', name: '현대자동차' },
-  { symbol: '066570', name: 'LG전자' },
-  { symbol: '068270', name: '셀트리온' },
-  { symbol: '005490', name: 'POSCO홀딩스' },
-];
-
 const Portfolio: React.FC = () => {
   const queryClient = useQueryClient();
+  const { data: stockOptions = [] } = useQuery({
+    queryKey: ['stocks', 'KR'],
+    queryFn: () => stockAPI.getByCountry('KR'),
+  });
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editQuantity, setEditQuantity] = useState('');
@@ -36,11 +30,13 @@ const Portfolio: React.FC = () => {
 
   const { data: portfolio, isLoading } = useQuery<PortfolioDto[]>({
     queryKey: ['portfolio'],
+    refetchInterval: 60000,
     queryFn: () => portfolioAPI.getAll(),
   });
 
   const { data: analysis, error: analysisError } = useQuery<PortfolioAnalysisDto>({
     queryKey: ['portfolioAnalysis'],
+    enabled: hasPrices(portfolio),
     queryFn: () => portfolioAPI.getAnalysis(),
     retry: 1,
   });
@@ -50,8 +46,8 @@ const Portfolio: React.FC = () => {
     queryFn: () => alertsAPI.getAll(),
   });
 
-  const totalValue = portfolio?.reduce((sum, item) => sum + item.totalValue, 0) || 0;
-  const totalProfitLoss = portfolio?.reduce((sum, item) => sum + item.profitLoss, 0) || 0;
+  const totalValue = portfolio?.reduce((sum, item) => sum + (item.totalValue ?? 0), 0) || 0;
+  const totalProfitLoss = portfolio?.reduce((sum, item) => sum + (item.profitLoss ?? 0), 0) || 0;
   const activeAlertsCount = alerts?.filter((alert) => !alert.triggered).length || 0;
 
   const updateMutation = useMutation({
@@ -112,7 +108,7 @@ const Portfolio: React.FC = () => {
     });
   };
 
-  const handleEdit = (item: any) => {
+  const handleEdit = (item: PortfolioDto) => {
     setEditingId(item.id);
     setEditQuantity(item.quantity.toString());
     setEditAveragePrice(item.avgBuyPrice.toString());
@@ -143,6 +139,7 @@ const Portfolio: React.FC = () => {
       {/* 포트폴리오 요약 카드 */}
       {portfolio && portfolio.length > 0 && (
         <PortfolioHeroCard
+          pending={portfolio?.some(item => item.currentPrice === null)}
           totalValue={totalValue}
           totalProfitLoss={totalProfitLoss}
           activeAlertsCount={activeAlertsCount}
@@ -160,12 +157,12 @@ const Portfolio: React.FC = () => {
               <select
                 value={selectedStock?.symbol ?? ''}
                 onChange={(e) => {
-                  const stock = STOCK_OPTIONS.find(s => s.symbol === e.target.value);
+                  const stock = stockOptions.find(s => s.symbol === e.target.value);
                   setSelectedStock(stock ?? null);
                 }}
               >
                 <option value="">종목을 선택하세요</option>
-                {STOCK_OPTIONS.map(stock => (
+                {stockOptions.map(stock => (
                   <option key={stock.symbol} value={stock.symbol}>
                     {stock.name} ({stock.symbol})
                   </option>
@@ -259,6 +256,7 @@ const Portfolio: React.FC = () => {
                       <span className="detail-label">평균가</span>
                       <span className="detail-value">{item.avgBuyPrice.toLocaleString()}원</span>
                     </div>
+                    {item.currentPrice === null ? <p>시세 수집 대기 중</p> : <>
                     <div className="detail-row">
                       <span className="detail-label">현재가</span>
                       <span className="detail-value">{item.currentPrice.toLocaleString()}원</span>
@@ -275,6 +273,7 @@ const Portfolio: React.FC = () => {
                         <span className="profit-loss-rate">({item.profitLossRate >= 0 ? '+' : ''}{item.profitLossRate.toFixed(2)}%)</span>
                       </span>
                     </div>
+                    </>}
                     <div className="portfolio-actions">
                       <button onClick={() => handleEdit(item)}>수정</button>
                       <button className="delete-btn" onClick={() => handleDelete(item.id)}>
@@ -302,7 +301,7 @@ const Portfolio: React.FC = () => {
                 종목 추가하기
               </button>
             </div>
-          ) : analysisError ? (
+          ) : !hasPrices(portfolio) ? <p>시세 수집 후 분석합니다.</p> : analysisError ? (
             <div className="analysis-error">
               <p>포트폴리오 분석 중 오류가 발생했습니다.</p>
               <p className="error-detail">FastAPI 서버를 확인해주세요.</p>
