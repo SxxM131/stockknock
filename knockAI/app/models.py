@@ -1,8 +1,6 @@
 from sqlalchemy import Column, String, Numeric, BigInteger, DateTime, ForeignKey, Text, Integer, Boolean
-from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
-from datetime import datetime
 
 
 class Stock(Base):
@@ -14,22 +12,23 @@ class Stock(Base):
     country = Column(String(50))
     industry = Column(String(100))
     currency = Column(String(10))
-    created_at = Column("createdat", DateTime, default=func.now())
-    updated_at = Column("updatedat", DateTime, default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
 
 
 class StockPriceHistory(Base):
     __tablename__ = "stock_price_history"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    stock_symbol = Column(String(20), ForeignKey("stocks.symbol"), nullable=False)
+    stock_symbol = Column(String(20), ForeignKey("stocks.symbol", ondelete="CASCADE"), nullable=False)
     price = Column(Numeric(18, 4), nullable=False)
     open = Column(Numeric(18, 4))
+    previous_close = Column(Numeric(18, 4))
     high = Column(Numeric(18, 4))
     low = Column(Numeric(18, 4))
     volume = Column(BigInteger)
     timestamp = Column(DateTime, nullable=False)
-    created_at = Column("createdat", DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now())
 
 
 class News(Base):
@@ -39,15 +38,15 @@ class News(Base):
     title = Column(Text, nullable=False)
     content = Column(Text)
     url = Column(Text)
-    source = Column(String(255))
-    published_at = Column("publishedat", DateTime)
-    created_at = Column("createdat", DateTime, default=func.now())
+    source = Column(Text)
+    published_at = Column(DateTime)
+    created_at = Column(DateTime, default=func.now())
 
 
 class NewsAnalysis(Base):
     __tablename__ = "news_analysis"
 
-    news_id = Column(BigInteger, ForeignKey("news.id"), primary_key=True)
+    news_id = Column(BigInteger, ForeignKey("news.id", ondelete="CASCADE"), primary_key=True)
     summary = Column(Text)
     sentiment = Column(String(20))
     impact_score = Column(Integer)
@@ -58,9 +57,9 @@ class NewsAnalysis(Base):
 class NewsStockRelation(Base):
     __tablename__ = "news_stock_relation"
 
-    news_id = Column(BigInteger, ForeignKey("news.id"), primary_key=True)
-    stock_symbol = Column(String(20), ForeignKey("stocks.symbol"), primary_key=True)
-    created_at = Column("created_at", DateTime, default=func.now())
+    news_id = Column(BigInteger, ForeignKey("news.id", ondelete="CASCADE"), primary_key=True)
+    stock_symbol = Column(String(20), ForeignKey("stocks.symbol", ondelete="CASCADE"), primary_key=True)
+    created_at = Column(DateTime, default=func.now())
 
 
 class AIConversation(Base):
@@ -70,5 +69,5 @@ class AIConversation(Base):
     user_id = Column(BigInteger, nullable=False)
     role = Column(String(10), nullable=False)  # 'user', 'assistant'
     message = Column(Text, nullable=False)
-    created_at = Column("createdat", DateTime, default=func.now())
+    created_at = Column(DateTime, default=func.now())
 
