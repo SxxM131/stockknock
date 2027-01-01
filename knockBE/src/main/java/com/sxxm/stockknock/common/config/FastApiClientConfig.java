@@ -18,6 +18,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.netty.http.client.HttpClient;
 
 import java.time.Duration;
+import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 @Configuration
 public class FastApiClientConfig {
@@ -27,6 +29,8 @@ public class FastApiClientConfig {
 
     @Value("${INTERNAL_API_TOKEN:}")
     private String internalToken;
+
+    private record Health(String status) {}
 
     @Bean
     public WebClient fastApiClient() {
@@ -38,7 +42,22 @@ public class FastApiClientConfig {
                 .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(2 * 1024 * 1024))
                 .build();
 
+        // Retry only the read-only health probe, never the billable POST.
+        WebClient probe = WebClient.builder().baseUrl(fastApiBaseUrl).build();
         return WebClient.builder()
+                .filter((request, next) -> {
+                    if (!request.url().getPath().startsWith("/api/ai/")) {
+                        return next.exchange(request);
+                    }
+                    return probe.get().uri("/health").retrieve()
+                            .bodyToMono(Health.class)
+                            .filter(body -> "healthy".equals(body.status()))
+                            .switchIfEmpty(Mono.error(new IllegalStateException("FastAPI not ready")))
+                            .timeout(Duration.ofSeconds(10))
+                            .retryWhen(Retry.fixedDelay(19, Duration.ofSeconds(3)))
+                            .timeout(Duration.ofSeconds(60))
+                            .then(Mono.defer(() -> next.exchange(request)));
+                })
                 .baseUrl(fastApiBaseUrl)
                 .defaultHeader("X-Internal-Token", internalToken)
                 .clientConnector(new ReactorClientHttpConnector(httpClient))

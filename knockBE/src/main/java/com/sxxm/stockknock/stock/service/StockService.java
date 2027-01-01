@@ -12,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.HashMap;
@@ -111,7 +110,7 @@ public class StockService {
                    .dayHigh(price.getHigh())
                    .dayLow(price.getLow())
                    .volume(price.getVolume())
-                   .lastUpdated(price.getTimestamp()); // 업데이트 시점 추가
+                   .lastUpdated(price.getTimestamp().atZone(ZoneId.systemDefault()).toInstant());
             
             builder.previousClose(price.getPreviousClose());
         } else {
@@ -170,16 +169,7 @@ public class StockService {
         try {
             BigDecimal price = fastApiService.getCurrentPrice(symbol).block();
             if (price != null && price.compareTo(BigDecimal.ZERO) > 0) {
-                // DB에 저장
-                Stock stock = stockRepository.findBySymbol(symbol).orElse(null);
-                if (stock != null) {
-                    StockPriceHistory priceHistory = StockPriceHistory.builder()
-                            .stock(stock)
-                            .price(price)
-                            .timestamp(LocalDateTime.now())
-                            .build();
-                    priceHistoryRepository.save(priceHistory);
-                }
+                // This fallback has no exchange timestamp. Never persist retrieval time as trade time.
                 return price;
             }
         } catch (Exception e) {

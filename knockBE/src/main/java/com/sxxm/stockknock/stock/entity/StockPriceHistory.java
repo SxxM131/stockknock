@@ -51,7 +51,7 @@ public class StockPriceHistory {
     private Long volume;
 
     @Column(nullable = false)
-    private LocalDateTime timestamp; // 수집 시간
+    private LocalDateTime timestamp; // Yahoo 제공 시세 기준 시각 (서버 시간대)
 
     private LocalDateTime createdAt;
 

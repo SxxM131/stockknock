@@ -10,12 +10,15 @@ const Login: React.FC = () => {
   const [password, setPassword] = useState('');
   const [nickname, setNickname] = useState('');
   const [isRegister, setIsRegister] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { login, register } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError('');
     try {
       if (isRegister) {
@@ -42,6 +45,8 @@ const Login: React.FC = () => {
       navigate('/dashboard');
     } catch (err) {
       setError((isAxiosError(err) && err.response?.data?.message) || (isRegister ? '회원가입에 실패했습니다.' : '로그인에 실패했습니다.'));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -52,7 +57,7 @@ const Login: React.FC = () => {
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label>아이디</label>
-            <input
+            <input disabled={busy}
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -64,7 +69,7 @@ const Login: React.FC = () => {
             <>
               <div className="form-group">
                 <label>이메일</label>
-                <input
+                <input disabled={busy}
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -74,7 +79,7 @@ const Login: React.FC = () => {
               </div>
               <div className="form-group">
                 <label>닉네임</label>
-                <input
+                <input disabled={busy}
                   type="text"
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
@@ -86,7 +91,7 @@ const Login: React.FC = () => {
           )}
           <div className="form-group">
             <label>비밀번호</label>
-            <input
+            <input disabled={busy}
               type="password"
               minLength={isRegister ? 8 : undefined}
               value={password}
@@ -96,9 +101,10 @@ const Login: React.FC = () => {
             />
           </div>
           {error && <div className="error">{error}</div>}
-          <button type="submit">{isRegister ? '회원가입' : '로그인'}</button>
+          {busy && <p role="status">서버 연결 중입니다. 첫 접속은 최대 4분 걸릴 수 있어요. 이 화면에서 기다려 주세요.</p>}
+          <button type="submit" disabled={busy}>{isRegister ? '회원가입' : '로그인'}</button>
         </form>
-        <p onClick={() => setIsRegister(!isRegister)}>
+        <p onClick={() => !busy && setIsRegister(!isRegister)}>
           {isRegister ? '이미 계정이 있으신가요? 로그인' : '계정이 없으신가요? 회원가입'}
         </p>
       </div>

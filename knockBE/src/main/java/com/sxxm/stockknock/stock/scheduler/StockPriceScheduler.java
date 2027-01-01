@@ -1,41 +1,47 @@
 package com.sxxm.stockknock.stock.scheduler;
 
 import com.sxxm.stockknock.stock.service.StockPriceService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.Map;
+
 @Component
 public class StockPriceScheduler {
-    @Autowired
-    private StockPriceService stockPriceService;
+    private final StockPriceService prices;
+    private final Map<String, Instant> lastAttempt = new HashMap<>();
 
-    @Scheduled(cron = "0 * 9-15 * * MON-FRI", zone = "Asia/Seoul")
-    public void refreshKorea() {
-        var now = java.time.LocalTime.now(java.time.ZoneId.of("Asia/Seoul"));
-        if (now.getHour() < 15 || now.getMinute() <= 30) stockPriceService.updateStockPrices("KR");
+    public StockPriceScheduler(StockPriceService prices) {
+        this.prices = prices;
     }
 
-    @Scheduled(cron = "0 * 9-16 * * MON-FRI", zone = "America/New_York")
-    public void refreshUS() {
-        var now = java.time.LocalTime.now(java.time.ZoneId.of("America/New_York"));
-        if ((now.getHour() > 9 || now.getMinute() >= 30) &&
-                (now.getHour() < 16 || now.getMinute() == 0)) stockPriceService.updateStockPrices("US");
+    // One worker: no overlapping startup, close and regular batches. A fresh
+    // process always catches up both markets even if history already exists.
+    @Scheduled(initialDelay = 1000, fixedRate = 60_000)
+    public void refresh() {
+        refreshAt(Instant.now());
     }
 
-    @Autowired
-    private com.sxxm.stockknock.stock.repository.StockPriceHistoryRepository prices;
-
-    @Scheduled(initialDelay = 30000)
-    public void initializeEmptyHistory() {
-        if (prices.count() == 0) {
-            stockPriceService.updateStockPrices("KR");
-            stockPriceService.updateStockPrices("US");
-        }
+    void refreshAt(Instant now) {
+        refreshMarket("KR", "Asia/Seoul", LocalTime.of(9, 0), LocalTime.of(15, 30), now);
+        refreshMarket("US", "America/New_York", LocalTime.of(9, 30), LocalTime.of(16, 0), now);
     }
 
-    @Scheduled(cron = "0 5 16 * * MON-FRI", zone = "Asia/Seoul")
-    public void closingPrices() {
-        stockPriceService.updateStockPrices("KR");
+    private void refreshMarket(String country, String zone, LocalTime open, LocalTime close, Instant now) {
+        var local = now.atZone(ZoneId.of(zone));
+        var time = local.toLocalTime();
+        // Allow delayed quotes to arrive after the closing bell. Outside this
+        // window check less often; only newer provider timestamps are stored.
+        boolean active = local.getDayOfWeek().getValue() <= DayOfWeek.FRIDAY.getValue()
+                && !time.isBefore(open) && time.isBefore(close.plusMinutes(40));
+        Instant last = lastAttempt.get(country);
+        if (last != null && now.isBefore(last.plusSeconds(active ? 55 : 1800))) return;
+        lastAttempt.put(country, now);
+        prices.updateStockPrices(country);
     }
 }

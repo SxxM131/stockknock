@@ -48,7 +48,7 @@ const AIChat: React.FC = () => {
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
-    if (!question.trim() || !user?.userId) return;
+    if (mutation.isPending || !question.trim() || !user?.userId) return;
 
     setMessages(prev => [...prev, { role: 'user', content: question }]);
     mutation.mutate(question);
@@ -141,11 +141,14 @@ const AIChat: React.FC = () => {
               />
             </div>
           ))}
+          {mutation.isError && (
+            <p role="alert">분석 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
+          )}
           {mutation.isPending && (
             <div className="message ai">
               <div className="message-content loading-message">
                 <span className="loading-spinner"></span>
-                <span>분석 중...</span>
+                <span>서버 연결 및 분석 중… 첫 요청은 시간이 걸릴 수 있어요.</span>
               </div>
             </div>
           )}

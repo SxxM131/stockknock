@@ -23,7 +23,7 @@ export interface StockPriceResponse {
   high?: number;
   low?: number;
   volume?: number;
-  timestamp: string;
+  timestamp?: string;
 }
 
 export const stockAPI = {
@@ -57,7 +57,7 @@ export const stockAPI = {
       high: stock.dayHigh,
       low: stock.dayLow,
       volume: stock.volume,
-      timestamp: stock.lastUpdated || new Date().toISOString(),
+      timestamp: stock.lastUpdated,
     };
   },
 

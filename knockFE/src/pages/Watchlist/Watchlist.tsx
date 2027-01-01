@@ -1,3 +1,4 @@
+import { formatLastUpdated } from '../../api/quoteTime';
 import type { AxiosError } from 'axios';
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -187,28 +188,6 @@ const Watchlist: React.FC = () => {
     };
   };
 
-  // 업데이트 시점 포맷팅
-  const formatLastUpdated = (lastUpdated?: string) => {
-    if (!lastUpdated) return '업데이트 정보 없음';
-    
-    try {
-      const updated = new Date(lastUpdated);
-      const now = new Date();
-      const diffMs = now.getTime() - updated.getTime();
-      const diffMins = Math.floor(diffMs / 60000);
-      
-      if (diffMins < 1) return '방금 전';
-      if (diffMins < 60) return `${diffMins}분 전`;
-      
-      const diffHours = Math.floor(diffMins / 60);
-      if (diffHours < 24) return `${diffHours}시간 전`;
-      
-      const diffDays = Math.floor(diffHours / 24);
-      return `${diffDays}일 전`;
-    } catch {
-      return '업데이트 정보 없음';
-    }
-  };
 
   return (
     <div className="watchlist-container">
@@ -245,10 +224,10 @@ const Watchlist: React.FC = () => {
                       )}
                     </div>
                     <div className="item-update-info">
-                      최근 업데이트: {formatLastUpdated(stock.lastUpdated)}
+                      시세 기준: {formatLastUpdated(stock.lastUpdated)}
                     </div>
                     <div className="item-update-hint">
-                      약 10분 주기로 갱신
+                      장중 자동 갱신 · 휴장 시 마지막 거래가
                     </div>
                   </div>
                   <button
